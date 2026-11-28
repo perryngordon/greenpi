@@ -410,7 +410,9 @@
                     const fresh = isNewSensor(sensor);
                     const card = document.createElement('div');
                     card.className = 'card p-6 hover:bg-green-50 cursor-pointer transition' + (fresh ? ' border-2 border-dashed border-amber-300' : '');
-                    const badge = fresh
+                    const badge = sensor.status === 'accepted'
+                        ? `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600">Paused · not logging${me.is_staff ? ' (Save it to resume)' : ''}</span>`
+                        : fresh
                         ? `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">New · ${me.is_staff ? 'tap to set up' : 'an admin can add it'}</span>`
                         : `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Logging ${everyText(sensor.sample_interval_seconds)}</span>`;
                     card.innerHTML = `
