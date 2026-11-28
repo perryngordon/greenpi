@@ -49,9 +49,9 @@ class DecideTests(SimpleTestCase):
         _, _, state = wd.decide(STATIONS, HEALTHY, None, state, NOW + 120)
         self.assertEqual(state["strikes"], 0)
 
-    def test_dozing_phone_is_never_probed(self):
-        # iPhones miss whole probe rounds in power save; only clients that keep
-        # asking for the Pi get probed.
+    def test_dozing_phone_is_not_probed_by_the_deaf_check(self):
+        # iPhones miss whole probe rounds in power save; the deaf check only
+        # probes clients that keep asking (no leases given = no silent check).
         def probe(ip):
             raise AssertionError("should not probe a client that isn't asking")
         actions, _ = self.run_checks(HEALTHY, probe, 5)
@@ -77,3 +77,26 @@ class DecideTests(SimpleTestCase):
         self.assertEqual(actions, [None, None])
         _, reason, _ = wd.decide(STATIONS, DEAF_LAPTOP, lambda ip: False, state, NOW + 240)
         self.assertIn("NOT restarting", reason)
+
+    # 12:47 the same day: idle laptop associated, unreachable, not asking.
+    def test_silent_clients_restart_on_third_check(self):
+        leases = {LAPTOP: "10.42.0.133"}
+        state, actions = {"last_start": NOW}, []
+        for i in range(3):
+            a, _, state = wd.decide({LAPTOP: 59000}, {}, lambda ip: False, state, NOW + 120 * i, leases)
+            actions.append(a)
+        self.assertEqual(actions, [None, None, "restart"])
+
+    def test_silent_count_resets_when_anyone_answers(self):
+        leases = {LAPTOP: "10.42.0.133", PHONE: "10.42.0.184"}
+        state = {"last_start": NOW}
+        _, _, state = wd.decide({LAPTOP: 1000}, {}, lambda ip: False, state, NOW, leases)
+        _, _, state = wd.decide({LAPTOP: 1000}, {}, lambda ip: False, state, NOW + 120, leases)
+        self.assertEqual(state["silent"], 2)
+        a, _, state = wd.decide(STATIONS, {}, lambda ip: ip == "10.42.0.184", state, NOW + 240, leases)
+        self.assertIsNone(a)
+        self.assertEqual(state["silent"], 0)
+
+    def test_leases(self):
+        self.assertEqual(wd.parse_leases(f"1764360000 {LAPTOP} 10.42.0.133 DESKTOP-X 01:44\n"),
+                         {LAPTOP: "10.42.0.133"})

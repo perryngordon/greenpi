@@ -14,7 +14,13 @@ A hostapd restart cleared it. On site there's no other way in, so check:
    skip some). Confirmed deaf client = strike; STRIKES_TO_RESTART strikes in a
    row -> restart. (Probing every client was tried first: iPhones in power save
    miss whole probe rounds, which would cause false restarts.)
-2. Idle refresh: a stuck radio may refuse new clients, leaving nobody to probe.
+2. Silent check: if no client is "deaf" but every associated client fails
+   the probe on SILENT_TO_RESTART checks in a row -> restart. Seen 12:47 the
+   same day: an idle laptop stayed associated (so no idle refresh, and it
+   wasn't asking, so no deaf check) while the Pi couldn't reach it and new
+   phones couldn't join. A dozing phone may occasionally trigger this; it just
+   re-joins in seconds.
+3. Idle refresh: a stuck radio may refuse new clients, leaving nobody to probe.
    So when no station is associated and the hotspot hasn't been (re)started for
    IDLE_REFRESH_S, restart it anyway - nobody is connected, so nobody notices.
 
@@ -35,6 +41,8 @@ STATE = "/run/greenpi-ap-watchdog.json"
 LISTEN_S = 10
 DEAF_ARPS = 4
 STRIKES_TO_RESTART = 2
+SILENT_TO_RESTART = 3
+LEASES = "/var/lib/misc/dnsmasq.leases"
 IDLE_REFRESH_S = 3 * 3600
 MAX_RESTARTS_PER_HOUR = 4
 OK_NEIGH = {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"}
@@ -53,7 +61,17 @@ def parse_station_dump(text):
     return stations
 
 
-def decide(stations, arp_asks, probe, state, now):
+def parse_leases(text):
+    """dnsmasq leases file -> {mac: ip}."""
+    out = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            out[parts[1].lower()] = parts[2]
+    return out
+
+
+def decide(stations, arp_asks, probe, state, now, leases=None):
     """
     Pure decision step.
     stations: {mac: inactive_ms} associated now; arp_asks: {(mac, sender_ip): count}
@@ -62,6 +80,7 @@ def decide(stations, arp_asks, probe, state, now):
     """
     state = dict(state)
     state.setdefault("strikes", 0)
+    state.setdefault("silent", 0)
     state.setdefault("restarts", [])
     state.setdefault("last_start", now)  # first run after boot: hostapd just started
     state["restarts"] = [t for t in state["restarts"] if now - t < 3600]
@@ -79,7 +98,16 @@ def decide(stations, arp_asks, probe, state, now):
             action = "restart"
     else:
         state["strikes"] = 0
-        if not stations and now - state["last_start"] >= IDLE_REFRESH_S:
+        known = [leases[m] for m in stations if leases and m in leases]
+        if known and not any(probe(ip) for ip in known):
+            state["silent"] += 1
+            reason = (f"none of the {len(known)} connected client(s) {known} answered "
+                      f"(silent check {state['silent']}/{SILENT_TO_RESTART})")
+            if state["silent"] >= SILENT_TO_RESTART:
+                action = "restart"
+        else:
+            state["silent"] = 0
+        if not action and not stations and now - state["last_start"] >= IDLE_REFRESH_S:
             action = "restart"
             reason = f"idle refresh (no clients, {int(now - state['last_start'])} s since last start)"
 
@@ -88,6 +116,7 @@ def decide(stations, arp_asks, probe, state, now):
         action = None
     if action:
         state["strikes"] = 0
+        state["silent"] = 0
         state["restarts"].append(now)
         state["last_start"] = now
     return action, reason, state
@@ -145,7 +174,12 @@ def main():
         state = {}
     stations = parse_station_dump(_run(["iw", "dev", IFACE, "station", "dump"]).stdout)
     asks = listen_arp() if stations else {}
-    action, reason, state = decide(stations, asks, probe_arp, state, time.time())
+    try:
+        with open(LEASES) as f:
+            leases = parse_leases(f.read())
+    except OSError:
+        leases = {}
+    action, reason, state = decide(stations, asks, probe_arp, state, time.time(), leases)
     if reason:
         print(reason, flush=True)
     if action == "restart":
