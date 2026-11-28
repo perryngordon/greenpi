@@ -18,6 +18,7 @@ echo "== python deps"
 venv/bin/pip install -q -r requirements.txt || echo "WARNING: pip install failed (offline?); continuing with installed packages"
 
 echo "== wifi interface names (persist via .link files, applied live now)"
+sudo rm -f /etc/systemd/network/10-greenpi-wlap0.link   # old Linksys hotspot dongle (retired 2026-11-28)
 sudo install -m 644 deploy/network/*.link /etc/systemd/network/
 sudo install -m 644 deploy/network/90-greenpi.conf /etc/NetworkManager/conf.d/
 rename_by_mac() {  # mac newname

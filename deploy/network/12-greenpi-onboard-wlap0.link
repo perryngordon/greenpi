@@ -1,7 +1,8 @@
 # CM4 onboard Wi-Fi (CYW43455 on the SDIO bus, brcmfmac) -> hotspot radio.
-# Matched by bus path, so it works on any Wi-Fi CM4. Replaces the Linksys
-# AE1200 (10-greenpi-wlap0.link): don't have both plugged in, only one
-# interface can be called wlap0. External antenna: dtparam=ant2 in config.txt.
+# Matched by bus path, so it works on any Wi-Fi CM4. Since 2026-11-28 this is
+# the hotspot radio; the old Linksys AE1200 USB dongle (flaky in AP mode) is
+# retired and its 10-greenpi-wlap0.link removed by install.sh.
+# External antenna on the U.FL socket: dtparam=ant2 in config.txt.
 [Match]
 Path=platform-fe300000.mmc*
 
