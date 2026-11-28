@@ -75,10 +75,10 @@
             </div>
 
             <div class="card p-4 md:p-6">
-                <h3 class="text-lg font-bold mb-2">Daily highs &amp; lows</h3>
+                <h3 id="climate-daily-title" class="text-lg font-bold mb-2">Daily highs &amp; lows</h3>
                 <div class="overflow-x-auto"><table class="w-full text-sm">
                     <thead><tr class="text-left text-gray-500 border-b">
-                        <th class="py-2 pr-4">Day</th><th class="pr-4">Low °F</th><th class="pr-4">High °F</th>
+                        <th class="py-2 pr-4">Day</th><th class="pr-4">↓ Low °F</th><th class="pr-4">↑ High °F</th>
                         <th class="pr-4">Swing °F</th><th class="pr-4">Avg RH %</th><th>Readings</th>
                     </tr></thead>
                     <tbody id="climate-daily"></tbody>
@@ -542,8 +542,11 @@
         // ---------------------------------------------------------------
         let climateHours = 24;
         let climateChart = null;
-        const TEMP_COLORS = ['#dc2626', '#ea580c', '#b91c1c', '#f59e0b'];
-        const RH_COLORS = ['#2563eb', '#0891b2', '#4f46e5', '#0284c7'];
+        // One colour per sensor (inside, outside, ...), the same in tiles and chart.
+        // Temperature = solid line, humidity = dashed. Red/blue deliberately not
+        // used, so nobody reads them as hot/cold or high/low.
+        const SENSOR_COLORS = ['#15803d', '#7c3aed', '#d97706', '#0891b2', '#be185d'];
+        const sensorColor = i => SENSOR_COLORS[i % SENSOR_COLORS.length];
 
         function fmtAgo(iso) {
             const s = Math.round((Date.now() - new Date(iso)) / 1000);
@@ -552,8 +555,8 @@
             return new Date(iso).toLocaleString();
         }
 
-        function tile(label, value, unit, sub) {
-            return `<div class="card p-4">
+        function tile(label, value, unit, sub, color) {
+            return `<div class="card p-4" style="border-top: 4px solid ${color}">
                 <p class="text-sm text-gray-500">${label}</p>
                 <p class="text-3xl font-bold">${value}<span class="text-lg font-normal text-gray-500"> ${unit}</span></p>
                 <p class="text-xs text-gray-400">${sub || ''}</p></div>`;
@@ -577,18 +580,18 @@
 
             // Current values + today's range for each sensor.
             const tiles = [];
-            sensors.forEach(s => {
+            sensors.forEach((s, i) => {
                 const v = (s.latest && s.latest.values) || {};
                 const today = s.daily[0] || {};
                 if ('temperature_f' in v) {
                     const t = today.temperature_f;
-                    tiles.push(tile(`${s.name} – temp`, v.temperature_f.toFixed(1), '°F',
-                        t ? `today ${t.min}–${t.max} °F` : ''));
+                    tiles.push(tile(`${s.name} – temperature`, v.temperature_f.toFixed(1), '°F',
+                        t ? `today ↓ ${t.min} · ↑ ${t.max} °F` : '', sensorColor(i)));
                 }
                 if ('humidity_pct' in v) {
                     const h = today.humidity_pct;
                     tiles.push(tile(`${s.name} – humidity`, v.humidity_pct.toFixed(0), '%',
-                        h ? `today ${h.min.toFixed(0)}–${h.max.toFixed(0)} %` : ''));
+                        h ? `today ↓ ${h.min.toFixed(0)} · ↑ ${h.max.toFixed(0)} %` : '', sensorColor(i)));
                 }
             });
             document.getElementById('climate-now').innerHTML = tiles.join('');
@@ -605,15 +608,15 @@
             const datasets = [];
             sensors.forEach((s, i) => {
                 if (s.keys.includes('temperature_f')) datasets.push({
-                    label: `${s.name} °F`, yAxisID: 'temp',
+                    label: `${s.name} temperature (°F, solid)`, yAxisID: 'temp',
                     data: withGaps(s.series.filter(p => 'temperature_f' in p).map(p => ({ x: p.t, y: p.temperature_f }))),
-                    borderColor: TEMP_COLORS[i % TEMP_COLORS.length], backgroundColor: TEMP_COLORS[i % TEMP_COLORS.length],
-                    borderWidth: 2, pointRadius: 0, tension: 0.2 });
+                    borderColor: sensorColor(i), backgroundColor: sensorColor(i),
+                    borderWidth: 2.5, pointRadius: 0, tension: 0.2 });
                 if (s.keys.includes('humidity_pct')) datasets.push({
-                    label: `${s.name} RH %`, yAxisID: 'rh',
+                    label: `${s.name} humidity (%, dashed)`, yAxisID: 'rh',
                     data: withGaps(s.series.filter(p => 'humidity_pct' in p).map(p => ({ x: p.t, y: p.humidity_pct }))),
-                    borderColor: RH_COLORS[i % RH_COLORS.length], backgroundColor: RH_COLORS[i % RH_COLORS.length],
-                    borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, tension: 0.2 });
+                    borderColor: sensorColor(i), backgroundColor: 'transparent',
+                    borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, tension: 0.2 });
             });
             const empty = datasets.every(d => d.data.length === 0);
             document.getElementById('climate-empty').classList.toggle('hidden', !empty);
@@ -631,26 +634,28 @@
                 options: {
                     responsive: true, maintainAspectRatio: false, animation: false,
                     interaction: { mode: 'nearest', axis: 'x', intersect: false },
-                    plugins: { tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString() } } },
+                    plugins: { legend: { labels: { boxWidth: 28, boxHeight: 0 } }, tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString() } } },
                     scales: {
                         x: { type: 'linear', min: Date.now() - climateHours * 3600e3, max: Date.now(),
                              ticks: { maxTicksLimit: 8, callback: tickFmt } },
-                        temp: { position: 'left', title: { display: true, text: '°F' } },
+                        temp: { position: 'left', title: { display: true, text: 'Temperature °F (solid)' } },
                         rh: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false },
-                              title: { display: true, text: 'RH %' } },
+                              title: { display: true, text: 'Humidity % (dashed)' } },
                     },
                 },
             });
 
             // Daily highs & lows (first sensor that reports temperature).
             const main = sensors.find(s => s.keys.includes('temperature_f'));
+            document.getElementById('climate-daily-title').innerText =
+                main ? `Daily highs & lows – ${main.name}` : 'Daily highs & lows';
             document.getElementById('climate-daily').innerHTML = (main ? main.daily : []).map(d => {
                 const t = d.temperature_f, h = d.humidity_pct;
                 const day = new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
                 return `<tr class="border-b last:border-0">
                     <td class="py-2 pr-4">${day}</td>
-                    <td class="pr-4 text-blue-700 font-semibold">${t ? t.min : '–'}</td>
-                    <td class="pr-4 text-red-700 font-semibold">${t ? t.max : '–'}</td>
+                    <td class="pr-4 font-semibold">${t ? t.min : '–'}</td>
+                    <td class="pr-4 font-semibold">${t ? t.max : '–'}</td>
                     <td class="pr-4">${t ? (t.max - t.min).toFixed(1) : '–'}</td>
                     <td class="pr-4">${h ? h.avg.toFixed(0) : '–'}</td>
                     <td class="text-gray-500">${t ? t.n : (h ? h.n : 0)}</td></tr>`;
