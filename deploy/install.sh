@@ -57,6 +57,9 @@ sudo systemctl daemon-reload
 sudo systemctl unmask hostapd 2>/dev/null || true
 sudo systemctl enable -q hostapd dnsmasq greenpi-ap-ip.service
 sudo systemctl restart greenpi-ap-ip.service
+# Hotspot watchdog: restarts hostapd if the radio stops delivering (see the script).
+sudo install -m 755 deploy/network/greenpi-ap-watchdog.py /usr/local/sbin/greenpi-ap-watchdog
+sudo systemctl enable -q --now greenpi-ap-watchdog.timer
 
 echo "== database, static files, admin user, sensors"
 M="venv/bin/python manage.py"

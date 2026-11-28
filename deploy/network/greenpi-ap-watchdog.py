@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""
+Restart the greenhouse hotspot (hostapd + dnsmasq) when its radio gets stuck.
+
+Seen 2026-11-28 with the Linksys AE1200 (Broadcom) on wlap0: hostapd stayed
+"active" and kept beaconing, devices could even associate, but nothing the Pi
+sent reached them (ARP to the client FAILED, the client never heard the Pi).
+A hostapd restart cleared it. On site there's no other way in, so check:
+
+1. Deaf-client check: listen LISTEN_S seconds for ARP "who has 10.42.0.1".
+   A client that hears the Pi asks once and caches the answer; the stuck-radio
+   laptop asked about once a second. A client asking DEAF_ARPS+ times is
+   "deaf"; confirm by ARP-probing it from the Pi (3 tries, since dozing iPhones
+   skip some). Confirmed deaf client = strike; STRIKES_TO_RESTART strikes in a
+   row -> restart. (Probing every client was tried first: iPhones in power save
+   miss whole probe rounds, which would cause false restarts.)
+2. Idle refresh: a stuck radio may refuse new clients, leaving nobody to probe.
+   So when no station is associated and the hotspot hasn't been (re)started for
+   IDLE_REFRESH_S, restart it anyway - nobody is connected, so nobody notices.
+
+At most MAX_RESTARTS_PER_HOUR restarts. Run as root every 2 min by
+greenpi-ap-watchdog.timer; logs go to the journal (journalctl -u greenpi-ap-watchdog).
+Plain Python 3, no Django, no third-party modules.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+IFACE = "wlap0"
+AP_IP = "10.42.0.1"
+STATE = "/run/greenpi-ap-watchdog.json"
+LISTEN_S = 10
+DEAF_ARPS = 4
+STRIKES_TO_RESTART = 2
+IDLE_REFRESH_S = 3 * 3600
+MAX_RESTARTS_PER_HOUR = 4
+OK_NEIGH = {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"}
+
+
+def parse_station_dump(text):
+    """`iw dev X station dump` -> {mac: inactive_ms}."""
+    stations, mac = {}, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("Station "):
+            mac = line.split()[1].lower()
+            stations[mac] = None
+        elif mac and line.startswith("inactive time:"):
+            stations[mac] = int(line.split(":")[1].split()[0])
+    return stations
+
+
+def decide(stations, arp_asks, probe, state, now):
+    """
+    Pure decision step.
+    stations: {mac: inactive_ms} associated now; arp_asks: {(mac, sender_ip): count}
+    of "who has AP_IP" heard in LISTEN_S; probe(ip) -> bool (True = answered).
+    Returns (action, reason, new_state); action is None or "restart".
+    """
+    state = dict(state)
+    state.setdefault("strikes", 0)
+    state.setdefault("restarts", [])
+    state.setdefault("last_start", now)  # first run after boot: hostapd just started
+    state["restarts"] = [t for t in state["restarts"] if now - t < 3600]
+    capped = len(state["restarts"]) >= MAX_RESTARTS_PER_HOUR
+
+    suspects = [(mac, ip, n) for (mac, ip), n in arp_asks.items()
+                if n >= DEAF_ARPS and mac in stations]
+    deaf = [(mac, ip, n) for mac, ip, n in suspects if not probe(ip)]
+    action, reason = None, ""
+    if deaf:
+        state["strikes"] += 1
+        reason = ("deaf client(s) " + ", ".join(f"{ip} asked for {AP_IP} {n}x" for _, ip, n in deaf)
+                  + f" and missed the Pi's probe (strike {state['strikes']}/{STRIKES_TO_RESTART})")
+        if state["strikes"] >= STRIKES_TO_RESTART:
+            action = "restart"
+    else:
+        state["strikes"] = 0
+        if not stations and now - state["last_start"] >= IDLE_REFRESH_S:
+            action = "restart"
+            reason = f"idle refresh (no clients, {int(now - state['last_start'])} s since last start)"
+
+    if action and capped:
+        reason += f"; NOT restarting, already {len(state['restarts'])} restarts in the last hour"
+        action = None
+    if action:
+        state["strikes"] = 0
+        state["restarts"].append(now)
+        state["last_start"] = now
+    return action, reason, state
+
+
+def _run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+
+def probe_arp(ip, attempts=3):
+    """Drop the cached neighbour entry, trigger a fresh ARP, see if it resolves.
+    iPhones in power save ignore every other ARP burst (seen 2026-11-28: answered,
+    ignored, answered...), so try a few times; any answer means the radio works."""
+    for i in range(attempts):
+        if i:
+            time.sleep(2)
+        _run(["ip", "neigh", "del", ip, "dev", IFACE])
+        _run(["ping", "-c", "3", "-i", "0.5", "-W", "1", "-I", IFACE, ip])  # replies not needed, only ARP
+        out = _run(["ip", "neigh", "show", ip, "dev", IFACE]).stdout.split()
+        if out and out[-1] in OK_NEIGH:
+            return True
+    return False
+
+
+def listen_arp(seconds=LISTEN_S):
+    """Count ARP requests for AP_IP per (sender mac, sender ip) on IFACE."""
+    want = socket.inet_aton(AP_IP)
+    counts = {}
+    sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0806))
+    sock.bind((IFACE, 0))
+    sock.settimeout(0.5)
+    end = time.time() + seconds
+    try:
+        while time.time() < end:
+            try:
+                p = sock.recv(256)
+            except socket.timeout:
+                continue
+            # Ethernet (14) + ARP: op at 20-21, sender mac 22-27, sender ip 28-31, target ip 38-41
+            if len(p) >= 42 and p[20:22] == b"\x00\x01" and p[38:42] == want:
+                key = (p[22:28].hex(":"), socket.inet_ntoa(p[28:32]))
+                counts[key] = counts.get(key, 0) + 1
+    finally:
+        sock.close()
+    return counts
+
+
+def main():
+    if _run(["systemctl", "is-active", "--quiet", "hostapd"]).returncode != 0:
+        return 0  # stopped on purpose or failing: systemd's Restart= handles hostapd itself
+    try:
+        with open(STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    stations = parse_station_dump(_run(["iw", "dev", IFACE, "station", "dump"]).stdout)
+    asks = listen_arp() if stations else {}
+    action, reason, state = decide(stations, asks, probe_arp, state, time.time())
+    if reason:
+        print(reason, flush=True)
+    if action == "restart":
+        print("restarting hostapd + dnsmasq", flush=True)
+        _run(["systemctl", "restart", "hostapd"])
+        time.sleep(3)
+        _run(["systemctl", "restart", "dnsmasq"])
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

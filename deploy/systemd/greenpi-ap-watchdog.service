@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart the GreenPi hotspot if its radio has stopped delivering
+After=hostapd.service dnsmasq.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/greenpi-ap-watchdog
