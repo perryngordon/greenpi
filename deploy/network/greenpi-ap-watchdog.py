@@ -10,10 +10,11 @@ A hostapd restart cleared it. On site there's no other way in, so check:
 1. Deaf-client check: listen LISTEN_S seconds for ARP "who has 10.42.0.1".
    A client that hears the Pi asks once and caches the answer; the stuck-radio
    laptop asked about once a second. A client asking DEAF_ARPS+ times is
-   "deaf"; confirm by ARP-probing it from the Pi (3 tries, since dozing iPhones
-   skip some). Confirmed deaf client = strike; STRIKES_TO_RESTART strikes in a
-   row -> restart. (Probing every client was tried first: iPhones in power save
-   miss whole probe rounds, which would cause false restarts.)
+   "deaf" = a strike; STRIKES_TO_RESTART strikes in a row -> restart. No probe
+   needed to confirm: at 13:46 the laptop asked 8x in 10 s yet answered the
+   Pi's (broadcast) ARP probe - broadcast still worked, unicast to it didn't.
+   (Probing every client was tried first: iPhones in power save miss whole
+   probe rounds, which would cause false restarts.)
 2. Silent check: if no client is "deaf" but every associated client fails
    the probe on SILENT_TO_RESTART checks in a row -> restart. Seen 12:47 the
    same day: an idle laptop stayed associated (so no idle refresh, and it
@@ -92,12 +93,12 @@ def decide(stations, arp_asks, probe, state, now, leases=None):
 
     suspects = [(mac, ip, n) for (mac, ip), n in arp_asks.items()
                 if n >= DEAF_ARPS and mac in stations]
-    deaf = [(mac, ip, n) for mac, ip, n in suspects if not probe(ip)]
+    deaf = suspects
     action, reason = None, ""
     if deaf:
         state["strikes"] += 1
-        reason = ("deaf client(s) " + ", ".join(f"{ip} asked for {AP_IP} {n}x" for _, ip, n in deaf)
-                  + f" and missed the Pi's probe (strike {state['strikes']}/{STRIKES_TO_RESTART})")
+        reason = ("deaf client(s) " + ", ".join(f"{ip} asked for {AP_IP} {n}x in {LISTEN_S} s" for _, ip, n in deaf)
+                  + f" (strike {state['strikes']}/{STRIKES_TO_RESTART})")
         if state["strikes"] >= STRIKES_TO_RESTART:
             action = "restart"
     else:

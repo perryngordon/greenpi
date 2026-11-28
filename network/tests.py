@@ -38,8 +38,14 @@ class DecideTests(SimpleTestCase):
         actions, _ = self.run_checks(DEAF_LAPTOP, lambda ip: False, 2)
         self.assertEqual(actions, [None, "restart"])
 
-    def test_deaf_but_answers_probe_is_not_a_strike(self):
-        actions, state = self.run_checks(DEAF_LAPTOP, lambda ip: True, 3)
+    def test_deaf_restarts_even_if_it_answers_the_broadcast_probe(self):
+        # 13:46: laptop asked for the Pi 8x in 10 s but answered the Pi's ARP
+        # probe (broadcast worked, unicast to it didn't). Still stuck.
+        actions, _ = self.run_checks({(LAPTOP, "10.42.0.133"): 8}, lambda ip: True, 2)
+        self.assertEqual(actions, [None, "restart"])
+
+    def test_a_couple_of_asks_is_normal(self):
+        actions, state = self.run_checks({(LAPTOP, "10.42.0.133"): 2}, lambda ip: True, 3)
         self.assertEqual(actions, [None] * 3)
         self.assertEqual(state["strikes"], 0)
 
