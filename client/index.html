@@ -53,36 +53,38 @@
     <main class="container mx-auto p-6">
         <!-- Home Section -->
         <section id="home" class="section active">
-            <header class="mb-6 flex items-end justify-between flex-wrap gap-4">
-                <div>
-                    <h2 class="text-3xl font-semibold text-green-800">Greenhouse climate</h2>
-                    <p id="climate-updated" class="text-gray-500 text-sm">Loading…</p>
-                </div>
-                <div id="range-buttons" class="flex gap-1 bg-white rounded-lg p-1 shadow">
-                    <button data-hours="24"  class="range-btn px-3 py-1 rounded">24 h</button>
-                    <button data-hours="168" class="range-btn px-3 py-1 rounded">7 days</button>
-                    <button data-hours="720" class="range-btn px-3 py-1 rounded">30 days</button>
-                    <button data-hours="2160" class="range-btn px-3 py-1 rounded">Season</button>
-                </div>
-            </header>
+            <!-- Red means one thing on this page: something needs attention now. -->
+            <div id="climate-alert" class="hidden mb-4 rounded-2xl px-5 py-3 bg-red-600 text-white font-semibold shadow"></div>
 
-            <div id="climate-now" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+            <div class="rounded-3xl p-6 md:p-8 mb-6 text-white shadow-lg"
+                 style="background: linear-gradient(135deg, #14532d 0%, #166534 45%, #4d7c0f 100%);">
+                <div class="flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm text-green-50/90">
+                    <span id="hero-greeting">Greenhouse</span>
+                    <span id="hero-sun"></span>
+                </div>
+                <div id="hero-main" class="mt-5 grid gap-8 md:grid-cols-2"></div>
+                <p id="climate-updated" class="mt-5 text-xs text-green-50/75">Loading…</p>
+            </div>
 
             <div class="card p-4 md:p-6 mb-6">
-                <h3 class="text-lg font-bold mb-2">Temperature &amp; humidity</h3>
-                <div class="relative" style="height: 320px;"><canvas id="climate-chart"></canvas></div>
+                <div class="flex items-center justify-between flex-wrap gap-3 mb-3">
+                    <h3 class="text-lg font-bold">How it's been</h3>
+                    <div id="range-buttons" class="flex gap-1 bg-green-50 rounded-full p-1">
+                        <button data-hours="24"  class="range-btn px-3 py-1 rounded-full text-sm">24 h</button>
+                        <button data-hours="168" class="range-btn px-3 py-1 rounded-full text-sm">7 days</button>
+                        <button data-hours="720" class="range-btn px-3 py-1 rounded-full text-sm">30 days</button>
+                        <button data-hours="2160" class="range-btn px-3 py-1 rounded-full text-sm">Season</button>
+                    </div>
+                </div>
+                <div class="relative" style="height: 300px;"><canvas id="climate-chart"></canvas></div>
+                <p class="text-xs text-gray-400 mt-2">Shaded = night (sunset to sunrise).</p>
                 <p id="climate-empty" class="hidden text-gray-500 text-sm mt-2">No readings stored yet; the sampler stores one per minute.</p>
             </div>
 
             <div class="card p-4 md:p-6">
-                <h3 id="climate-daily-title" class="text-lg font-bold mb-2">Daily highs &amp; lows</h3>
-                <div class="overflow-x-auto"><table class="w-full text-sm">
-                    <thead><tr class="text-left text-gray-500 border-b">
-                        <th class="py-2 pr-4">Day</th><th class="pr-4 text-orange-600">↓ Low °F</th><th class="pr-4 text-orange-600">↑ High °F</th>
-                        <th class="pr-4 text-orange-600">Swing °F</th><th class="pr-4 text-blue-600">Avg RH %</th><th>Readings</th>
-                    </tr></thead>
-                    <tbody id="climate-daily"></tbody>
-                </table></div>
+                <h3 id="climate-daily-title" class="text-lg font-bold">Last 14 days</h3>
+                <p class="text-xs text-gray-400 mb-3">Each bar runs from the night's low to the day's high.</p>
+                <div id="climate-daily" class="divide-y"></div>
             </div>
         </section>
 
@@ -635,31 +637,117 @@
         // ---------------------------------------------------------------
         // Climate dashboard
         // ---------------------------------------------------------------
+        // Colour rules for this page (keep them, they're the point):
+        //   orange = temperature, teal = humidity (numbers' icons, bars, chart, axes)
+        //   green  = "all good" status          red = needs attention now (alerts only)
+        //   everything else neutral. Highs/lows are arrows, never colours.
+        // A second/third sensor (e.g. Outside) = another shade + dashed line.
         let climateHours = 24;
         let climateChart = null;
-        // Colour = what is measured, everywhere on the page: temperature is
-        // orange, humidity is blue (tiles, chart lines, axes, table). Nothing
-        // else uses those two colours; highs/lows are arrows, not colours.
-        // A second/third sensor gets another shade + dashed line of the same colour.
-        const TEMP = '#ea580c', RH = '#2563eb';
-        const TEMP_SHADES = [TEMP, '#b45309', '#f59e0b', '#9a3412'];
-        const RH_SHADES = [RH, '#0891b2', '#60a5fa', '#1e3a8a'];
+        const TEMP = '#ea580c', RH = '#0d9488';
+        const TEMP_SHADES = [TEMP, '#c2410c', '#fb923c', '#9a3412'];
+        const RH_SHADES = [RH, '#0f766e', '#2dd4bf', '#134e4a'];
         const shade = (list, i) => list[i % list.length];
         const sensorDash = i => (i === 0 ? [] : [[6, 4], [2, 3], [10, 3, 2, 3]][(i - 1) % 3]);
+        const STALE_MS = 15 * 60 * 1000;
 
         function fmtAgo(iso) {
             const s = Math.round((Date.now() - new Date(iso)) / 1000);
-            if (s < 90) return `${s}s ago`;
+            if (s < 90) return `${s} s ago`;
             if (s < 5400) return `${Math.round(s / 60)} min ago`;
-            return new Date(iso).toLocaleString();
+            return new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+        }
+        const localISODate = (d = new Date()) => d.toLocaleDateString('en-CA');
+        const clock = hm => { const [h, m] = hm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+
+        // Plain-language status for plants. Only frost / overheating are alerts (red).
+        function tempStatus(f) {
+            if (f < 32) return { text: '❄️ Frost risk', alert: true };
+            if (f < 40) return { text: '🥶 Cold' };
+            if (f <= 85) return { text: '🌿 Happy', good: true };
+            if (f <= 95) return { text: '☀️ Warm – open a vent?' };
+            return { text: '🔥 Too hot', alert: true };
+        }
+        function rhNote(h) {
+            if (h >= 90) return 'very damp, watch for mould';
+            if (h < 20) return 'very dry';
+            return '';
+        }
+        function pill(st) {
+            const cls = st.alert ? 'bg-red-600 text-white' : st.good ? 'bg-white text-green-800' : 'bg-white/20 text-white';
+            return `<span class="inline-block rounded-full px-3 py-1 text-sm font-semibold ${cls}">${st.text}</span>`;
+        }
+        // A min..max bar on a lo..hi scale, with an optional dot for "now".
+        function rangeBar(min, max, lo, hi, color, now, track = 'rgba(255,255,255,.25)') {
+            const pct = v => Math.max(0, Math.min(100, (v - lo) / ((hi - lo) || 1) * 100));
+            const dot = now == null ? '' :
+                `<span class="absolute top-1/2 w-3.5 h-3.5 -mt-[7px] -ml-[7px] rounded-full bg-white border-2" style="left:${pct(now)}%; border-color:${color}"></span>`;
+            return `<div class="relative h-2 rounded-full" style="background:${track}">
+                <span class="absolute h-2 rounded-full" style="left:${pct(min)}%; width:${Math.max(2, pct(max) - pct(min))}%; background:${color}"></span>${dot}</div>`;
         }
 
-        function tile(label, value, unit, sub, color) {
-            return `<div class="card p-4" style="border-top: 4px solid ${color}">
-                <p class="text-sm text-gray-500">${label}</p>
-                <p class="text-3xl font-bold" style="color: ${color}">${value}<span class="text-lg font-normal text-gray-500"> ${unit}</span></p>
-                <p class="text-xs text-gray-400">${sub || ''}</p></div>`;
+        function heroCard(s, i, main) {
+            const v = (s.latest && s.latest.values) || {};
+            const today = s.daily.find(d => d.date === localISODate()) || {};
+            const t = today.temperature_f, h = today.humidity_pct;
+            const temp = v.temperature_f, hum = v.humidity_pct;
+            const big = i === 0;
+            let out = `<div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <h3 class="${big ? 'text-xl' : 'text-lg'} font-semibold">${escHtml(s.name)}</h3>
+                    ${temp != null && big ? pill(tempStatus(temp)) : ''}
+                </div>`;
+            if (temp != null) {
+                out += `<div class="mt-2 flex items-baseline gap-2">
+                    <span style="color:#fdba74">🌡️</span>
+                    <span class="${big ? 'text-6xl md:text-7xl' : 'text-5xl'} font-bold tracking-tight">${temp.toFixed(1)}°</span>
+                    <span class="text-green-50/80">F</span></div>`;
+                if (t) out += `<div class="mt-3 max-w-sm">
+                    <div class="flex justify-between text-xs text-green-50/85 mb-1"><span>today ↓ ${t.min}°</span><span>↑ ${t.max}°</span></div>
+                    ${rangeBar(t.min, t.max, Math.min(t.min, temp), Math.max(t.max, temp), '#fb923c', temp)}</div>`;
+            }
+            if (hum != null) {
+                const note = rhNote(hum);
+                out += `<div class="mt-4 flex items-center gap-2 text-green-50">
+                    <span style="color:#5eead4">💧</span><span class="text-2xl font-semibold">${hum.toFixed(0)}%</span>
+                    <span class="text-sm text-green-50/80">humidity${h ? ` · today ${h.min.toFixed(0)}–${h.max.toFixed(0)}%` : ''}${note ? ` · ${note}` : ''}</span></div>`;
+            }
+            if (!big && main && temp != null && main.latest && main.latest.values.temperature_f != null) {
+                const diff = main.latest.values.temperature_f - temp;
+                out += `<p class="mt-4 text-sm text-green-50/90">${escHtml(main.name)} is <b>${Math.abs(diff).toFixed(0)}° ${diff >= 0 ? 'warmer' : 'colder'}</b> than ${escHtml(s.name).toLowerCase()}.</p>`;
+            }
+            return out + '</div>';
         }
+
+        async function loadSun() {
+            try {
+                const d = await (await fetch(`/api/almanac/day/${localISODate()}/`)).json();
+                return d.location_set ? { ...d.sun, moon: d.moon } : null;
+            } catch (e) { return null; }
+        }
+
+        // Chart.js plugin: grey bands from sunset to sunrise (using today's times
+        // for every day shown, close enough for a month either side).
+        const nightShade = {
+            id: 'nightShade',
+            beforeDatasetsDraw(chart, args, opts) {
+                if (!opts.sun) return;
+                const { ctx, chartArea: a, scales: { x } } = chart;
+                const [rh, rm] = opts.sun.sunrise.split(':').map(Number);
+                const [sh, sm] = opts.sun.sunset.split(':').map(Number);
+                ctx.save();
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+                const d = new Date(x.min); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 1);
+                while (d.getTime() < x.max) {
+                    const dusk = new Date(d.getFullYear(), d.getMonth(), d.getDate(), sh, sm).getTime();
+                    const dawn = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, rh, rm).getTime();
+                    const l = Math.max(a.left, x.getPixelForValue(dusk)), r = Math.min(a.right, x.getPixelForValue(dawn));
+                    if (r > l) ctx.fillRect(l, a.top, r - l, a.bottom - a.top);
+                    d.setDate(d.getDate() + 1);
+                }
+                ctx.restore();
+            },
+        };
 
         async function loadClimate() {
             document.querySelectorAll('.range-btn').forEach(b => {
@@ -667,100 +755,113 @@
                 b.classList.toggle('bg-green-600', on);
                 b.classList.toggle('text-white', on);
             });
-            let data;
+            let data, sun;
             try {
-                const r = await fetch(`/api/climate/?hours=${climateHours}&days=14`);
-                data = await r.json();
+                [data, sun] = await Promise.all([
+                    fetch(`/api/climate/?hours=${climateHours}&days=14`).then(r => r.json()), loadSun()]);
             } catch (e) {
-                document.getElementById('climate-updated').innerText = 'Could not reach the greenhouse controller.';
+                document.getElementById('climate-updated').innerText = 'Could not reach the greenhouse box.';
                 return;
             }
             const sensors = data.sensors || [];
+            const main = sensors.find(s => s.keys.includes('temperature_f')) || sensors[0];
 
-            // Current values + today's range for each sensor.
-            const tiles = [];
-            sensors.forEach((s, i) => {
-                const v = (s.latest && s.latest.values) || {};
-                const today = s.daily[0] || {};
-                if ('temperature_f' in v) {
-                    const t = today.temperature_f;
-                    tiles.push(tile(`${s.name} – temperature`, v.temperature_f.toFixed(1), '°F',
-                        t ? `today ↓ ${t.min} · ↑ ${t.max} °F` : '', shade(TEMP_SHADES, i)));
-                }
-                if ('humidity_pct' in v) {
-                    const h = today.humidity_pct;
-                    tiles.push(tile(`${s.name} – humidity`, v.humidity_pct.toFixed(0), '%',
-                        h ? `today ↓ ${h.min.toFixed(0)} · ↑ ${h.max.toFixed(0)} %` : '', shade(RH_SHADES, i)));
-                }
-            });
-            document.getElementById('climate-now').innerHTML = tiles.join('');
+            // Greeting + sun line
+            const now = new Date(), hr = now.getHours();
+            const part = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+            document.getElementById('hero-greeting').innerText =
+                `${part} · ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`;
+            document.getElementById('hero-sun').innerText = sun
+                ? `☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight${sun.moon ? ` · ${sun.moon.emoji}` : ''}`
+                : '';
+
+            // Hero: main sensor big, others (e.g. Outside) beside it
+            document.getElementById('hero-main').innerHTML = sensors.length
+                ? sensors.map((s, i) => heroCard(s, i, main)).join('')
+                : '<p class="text-green-50/90">No climate sensors yet. Add one on the Sensors page.</p>';
             const newest = sensors.map(s => s.latest && s.latest.timestamp).filter(Boolean).sort().pop();
             document.getElementById('climate-updated').innerText =
-                newest ? `Last reading ${fmtAgo(newest)} · times in ${data.timezone}` : 'No readings yet.';
+                newest ? `Last reading ${fmtAgo(newest)}` : 'No readings yet.';
 
-            // Chart: temperature on the left axis, humidity on the right.
-            // A stretch with no readings (power cut, sampler down) is drawn as a
-            // break in the line, not a straight ramp across the missing hours.
+            // Alerts (the only red on the page)
+            const alerts = [];
+            if (newest && Date.now() - new Date(newest) > STALE_MS)
+                alerts.push(`No new readings since ${fmtAgo(newest)}. The sensor box may need a look.`);
+            if (main && main.latest && main.latest.values.temperature_f != null) {
+                const st = tempStatus(main.latest.values.temperature_f);
+                if (st.alert) alerts.push(`${st.text}: ${escHtml(main.name)} is ${main.latest.values.temperature_f.toFixed(1)} °F right now.`);
+            }
+            const alertBox = document.getElementById('climate-alert');
+            alertBox.innerHTML = alerts.map(a => `<div>⚠️ ${a}</div>`).join('');
+            alertBox.classList.toggle('hidden', !alerts.length);
+
+            // Chart: temperature (left, orange) + humidity (right, teal)
             const maxGap = Math.max(3 * (data.bucket_seconds || 60), 15 * 60) * 1000;
             const withGaps = pts => pts.flatMap((p, j) =>
                 j && p.x - pts[j - 1].x > maxGap ? [{ x: (p.x + pts[j - 1].x) / 2, y: null }, p] : [p]);
             const datasets = [];
             sensors.forEach((s, i) => {
                 if (s.keys.includes('temperature_f')) datasets.push({
-                    label: `${s.name} temperature °F`, yAxisID: 'temp',
+                    label: `${s.name} temperature`, yAxisID: 'temp',
                     data: withGaps(s.series.filter(p => 'temperature_f' in p).map(p => ({ x: p.t, y: p.temperature_f }))),
-                    borderColor: shade(TEMP_SHADES, i), backgroundColor: i === 0 ? 'rgba(234, 88, 12, 0.10)' : shade(TEMP_SHADES, i),
-                    fill: i === 0 ? 'origin' : false, borderDash: sensorDash(i),
-                    borderWidth: 2.5, pointRadius: 0, tension: 0.2 });
+                    borderColor: shade(TEMP_SHADES, i), borderDash: sensorDash(i),
+                    backgroundColor: i === 0 ? 'rgba(234, 88, 12, 0.10)' : shade(TEMP_SHADES, i),
+                    fill: i === 0 ? 'origin' : false, borderWidth: 2.5, pointRadius: 0, tension: 0.25 });
                 if (s.keys.includes('humidity_pct')) datasets.push({
-                    label: `${s.name} humidity %`, yAxisID: 'rh',
+                    label: `${s.name} humidity`, yAxisID: 'rh',
                     data: withGaps(s.series.filter(p => 'humidity_pct' in p).map(p => ({ x: p.t, y: p.humidity_pct }))),
                     borderColor: shade(RH_SHADES, i), backgroundColor: shade(RH_SHADES, i),
-                    borderDash: sensorDash(i), borderWidth: 2, pointRadius: 0, tension: 0.2 });
+                    borderDash: sensorDash(i), borderWidth: 2, pointRadius: 0, tension: 0.25 });
             });
-            const empty = datasets.every(d => d.data.length === 0);
-            document.getElementById('climate-empty').classList.toggle('hidden', !empty);
-
+            document.getElementById('climate-empty').classList.toggle('hidden', !datasets.every(d => d.data.length === 0));
             const multiDay = climateHours > 48;
             const tickFmt = ms => {
                 const d = new Date(ms);
                 return multiDay ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-                                : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+                                : d.toLocaleTimeString(undefined, { hour: 'numeric' });
             };
             if (climateChart) climateChart.destroy();
             climateChart = new Chart(document.getElementById('climate-chart'), {
                 type: 'line',
                 data: { datasets },
+                plugins: [nightShade],
                 options: {
                     responsive: true, maintainAspectRatio: false, animation: false,
                     interaction: { mode: 'nearest', axis: 'x', intersect: false },
-                    plugins: { legend: { labels: { boxWidth: 28, boxHeight: 0 } }, tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString() } } },
+                    plugins: {
+                        nightShade: { sun: climateHours <= 720 ? sun : null },
+                        legend: { labels: { boxWidth: 24, boxHeight: 3, usePointStyle: false } },
+                        tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) } },
+                    },
                     scales: {
                         x: { type: 'linear', min: Date.now() - climateHours * 3600e3, max: Date.now(),
-                             ticks: { maxTicksLimit: 8, callback: tickFmt } },
-                        temp: { position: 'left', ticks: { color: TEMP },
-                                title: { display: true, text: 'Temperature °F', color: TEMP } },
-                        rh: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: RH },
-                              title: { display: true, text: 'Humidity %', color: RH } },
+                             grid: { display: false }, ticks: { maxTicksLimit: 8, callback: tickFmt } },
+                        temp: { position: 'left', ticks: { color: TEMP, callback: v => `${v}°` }, grid: { color: 'rgba(0,0,0,.05)' },
+                                title: { display: true, text: '🌡️ Temperature °F', color: TEMP } },
+                        rh: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false },
+                              ticks: { color: RH, callback: v => `${v}%` }, title: { display: true, text: '💧 Humidity %', color: RH } },
                     },
                 },
             });
 
-            // Daily highs & lows (first sensor that reports temperature).
-            const main = sensors.find(s => s.keys.includes('temperature_f'));
-            document.getElementById('climate-daily-title').innerText =
-                main ? `Daily highs & lows – ${main.name}` : 'Daily highs & lows';
-            document.getElementById('climate-daily').innerHTML = (main ? main.daily : []).map(d => {
+            // Last 14 days: one range bar per day on a shared scale
+            const days = main ? main.daily.filter(d => d.temperature_f) : [];
+            document.getElementById('climate-daily-title').innerText = main && sensors.length > 1 ? `Last 14 days · ${main.name}` : 'Last 14 days';
+            const lo = Math.min(...days.map(d => d.temperature_f.min)), hi = Math.max(...days.map(d => d.temperature_f.max));
+            const todayStr = localISODate();
+            document.getElementById('climate-daily').innerHTML = days.map(d => {
                 const t = d.temperature_f, h = d.humidity_pct;
-                const day = new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-                return `<tr class="border-b last:border-0">
-                    <td class="py-2 pr-4">${day}</td>
-                    <td class="pr-4 font-semibold text-orange-700">${t ? t.min : '–'}</td>
-                    <td class="pr-4 font-semibold text-orange-700">${t ? t.max : '–'}</td>
-                    <td class="pr-4 text-orange-700">${t ? (t.max - t.min).toFixed(1) : '–'}</td>
-                    <td class="pr-4 font-semibold text-blue-700">${h ? h.avg.toFixed(0) : '–'}</td>
-                    <td class="text-gray-500">${t ? t.n : (h ? h.n : 0)}</td></tr>`;
-            }).join('') || '<tr><td colspan="6" class="py-2 text-gray-500">No data yet.</td></tr>';
+                const label = d.date === todayStr ? 'Today' :
+                    new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+                const frost = t.min < 32;
+                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 6.5rem 3.2rem 1fr 3.2rem 3.5rem">
+                    <span class="${d.date === todayStr ? 'font-semibold' : 'text-gray-600'}">${label}</span>
+                    <span class="text-right ${frost ? 'text-red-600 font-semibold' : 'text-gray-500'}" title="${frost ? 'Frost' : 'Low'}">${frost ? '❄️' : '↓'} ${Math.round(t.min)}°</span>
+                    ${rangeBar(t.min, t.max, lo, hi, 'linear-gradient(90deg, #fdba74, #ea580c)', null, '#f3f4f6')}
+                    <span class="font-semibold">↑ ${Math.round(t.max)}°</span>
+                    <span class="text-right" style="color:${RH}" title="Average humidity">💧${h ? h.avg.toFixed(0) : '–'}%</span>
+                </div>`;
+            }).join('') || '<p class="py-2 text-gray-500 text-sm">No data yet.</p>';
         }
 
         document.querySelectorAll('.range-btn').forEach(b => b.addEventListener('click', () => {
