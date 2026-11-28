@@ -787,6 +787,7 @@
                             <span class="font-normal text-green-50/75">(${sun.daylight_change_minutes > 0 ? '+' : ''}${sun.daylight_change_minutes} min vs yesterday)</span></dd>
                         ${sun.moon ? `<dt class="text-green-50/80">${sun.moon.emoji} Moon</dt><dd class="font-semibold">${escHtml(sun.moon.name)}, ${sun.moon.illumination_pct}%</dd>` : ''}
                     </dl></div>` : '';
+            document.getElementById('hero-sun').classList.toggle('md:hidden', sensors.length === 1 && !!sun);
             document.getElementById('hero-main').innerHTML = sensors.length
                 ? sensors.map((s, i) => heroCard(s, i, main)).join('') + (sensors.length === 1 ? skyPanel : '')
                 : '<p class="text-green-50/90">No climate sensors yet. Add one on the Sensors page.</p>';
@@ -865,9 +866,9 @@
                 const label = d.date === todayStr ? 'Today' :
                     new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
                 const frost = t.min < 32;
-                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 3.6rem 3rem minmax(3rem, 1fr) 3rem 3.2rem">
+                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 3.6rem 3.6rem minmax(3rem, 1fr) 3rem 3.2rem">
                     <span class="${d.date === todayStr ? 'font-semibold' : 'text-gray-600'}">${label}</span>
-                    <span class="text-right ${frost ? 'text-red-600 font-semibold' : 'text-gray-500'}" title="${frost ? 'Frost' : 'Low'}">${frost ? '❄️' : '↓'} ${Math.round(t.min)}°</span>
+                    <span class="text-right whitespace-nowrap ${frost ? 'text-red-600 font-semibold' : 'text-gray-500'}" title="${frost ? 'Frost' : 'Low'}">${frost ? '❄️' : '↓'} ${Math.round(t.min)}°</span>
                     ${rangeBar(t.min, t.max, lo, hi, 'linear-gradient(90deg, #fdba74, #ea580c)', null, '#f3f4f6')}
                     <span class="font-semibold">↑ ${Math.round(t.max)}°</span>
                     <span class="text-right" style="color:${RH}" title="Average humidity">💧${h ? h.avg.toFixed(0) : '–'}%</span>
