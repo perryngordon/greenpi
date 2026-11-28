@@ -75,6 +75,16 @@ class SampleSensorsCommandTests(TestCase):
             call_command('sample_sensors')
         self.assertEqual(SensorReading.objects.get().sensor.address, '0x70')
 
+    def test_unplugged_uv_sensor_does_not_leak_the_bus(self):
+        # 2026-11-28: AS7331 unplugged -> its constructor failed after opening
+        # /dev/i2c-1, leaking one file handle per tick until "Too many open files".
+        from .drivers import AS7331Driver
+        with mock.patch('sensors.drivers.smbus2.SMBus') as smbus:
+            smbus.return_value.write_byte_data.side_effect = OSError(121, 'Remote I/O error')
+            with self.assertRaises(OSError):
+                AS7331Driver(address=0x74)
+        smbus.return_value.close.assert_called_once()
+
 
 class BME688CompensationTests(TestCase):
     # One raw reading captured from the real SparkFun BME688 on the Pi

@@ -54,7 +54,14 @@ class AS7331Driver:
         self.gain_reg = gain_reg
         self.time_reg = time_reg
         self.bus = smbus2.SMBus(bus_number)
-        self._initialize_sensor()
+        try:
+            self._initialize_sensor()
+        except Exception:
+            # Board unplugged/not answering: don't leak the bus file handle.
+            # (2026-11-28: a missing AS7331 leaked one per 10 s tick until the
+            # sampler hit "Too many open files" and every sensor stopped logging.)
+            self.bus.close()
+            raise
 
     def _write_register(self, register: int, value: int):
         self.bus.write_byte_data(self.address, register, value)
