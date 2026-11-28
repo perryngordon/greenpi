@@ -24,6 +24,10 @@ A hostapd restart cleared it. On site there's no other way in, so check:
    So when no station is associated and the hotspot hasn't been (re)started for
    IDLE_REFRESH_S, restart it anyway - nobody is connected, so nobody notices.
 
+A "restart" is a full one: stop hostapd, reset the adapter on the USB bus
+(like unplugging it), wait for wlap0, then greenpi-ap-ip + hostapd + dnsmasq.
+At 12:48 a plain hostapd restart was no longer enough; the USB reset was.
+
 At most MAX_RESTARTS_PER_HOUR restarts. Run as root every 2 min by
 greenpi-ap-watchdog.timer; logs go to the journal (journalctl -u greenpi-ap-watchdog).
 Plain Python 3, no Django, no third-party modules.
@@ -164,6 +168,45 @@ def listen_arp(seconds=LISTEN_S):
     return counts
 
 
+def _usb_device_dir():
+    """sysfs dir of the hotspot's USB device (e.g. .../1-1.2.4), or None.
+    The netdev's `device` link is the USB interface (1-1.2.4:1.0) for some
+    drivers and the device itself (1-1.2.4) for others (brcmfmac): never take
+    the parent blindly, that's the hub and resetting it would also drop the
+    uplink radio and the data stick."""
+    d = os.path.realpath(f"/sys/class/net/{IFACE}/device")
+    if ":" in os.path.basename(d):  # interface -> its device
+        d = os.path.dirname(d)
+    try:
+        with open(os.path.join(d, "bDeviceClass")) as f:
+            if f.read().strip() == "09":  # USB hub: never
+                return None
+        with open(os.path.join(d, "idVendor")) as f:
+            f.read()
+    except OSError:
+        return None
+    return d
+
+
+def restart_hotspot():
+    _run(["systemctl", "stop", "hostapd"])
+    usb = _usb_device_dir()
+    if usb and os.path.exists(os.path.join(usb, "authorized")):
+        print(f"resetting USB adapter {os.path.basename(usb)}", flush=True)
+        for value, pause in (("0", 3), ("1", 0)):
+            with open(os.path.join(usb, "authorized"), "w") as f:
+                f.write(value)
+            time.sleep(pause)
+        for _ in range(20):  # driver reload + rename to wlap0 by the .link file
+            if os.path.exists(f"/sys/class/net/{IFACE}"):
+                break
+            time.sleep(1)
+    _run(["systemctl", "restart", "greenpi-ap-ip.service"])
+    _run(["systemctl", "start", "hostapd"])
+    time.sleep(3)
+    _run(["systemctl", "restart", "dnsmasq"])
+
+
 def main():
     if _run(["systemctl", "is-active", "--quiet", "hostapd"]).returncode != 0:
         return 0  # stopped on purpose or failing: systemd's Restart= handles hostapd itself
@@ -183,10 +226,8 @@ def main():
     if reason:
         print(reason, flush=True)
     if action == "restart":
-        print("restarting hostapd + dnsmasq", flush=True)
-        _run(["systemctl", "restart", "hostapd"])
-        time.sleep(3)
-        _run(["systemctl", "restart", "dnsmasq"])
+        print("restarting the hotspot (USB reset + hostapd + dnsmasq)", flush=True)
+        restart_hotspot()
     tmp = STATE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(state, f)
