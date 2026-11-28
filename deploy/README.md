@@ -30,6 +30,7 @@ GREENPI_LONGITUDE=...        # (decimal degrees, west is negative)
 | `greenpi-sampler` | `manage.py sample_sensors --loop` stores configured sensors (default 1/min) |
 | `greenpi-backup.timer` | 02:30 nightly SQLite snapshot to `/srv/greenpi-data/backups/db` (keeps 30) |
 | `hostapd` + `dnsmasq` + `greenpi-ap-ip` | hotspot `Ward_Greenhouse` on `wlap0`, 10.42.0.1/24, no default route handed out |
+| `greenpi-ap-watchdog.timer` | every 2 min: restarts the hotspot if connected devices can't hear the Pi (stuck radio), or after 3 h idle; `journalctl -u greenpi-ap-watchdog` |
 
 ## Radios
 

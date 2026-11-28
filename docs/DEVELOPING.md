@@ -77,6 +77,10 @@ claude                       # in another Terminal tab, in ~/greenpi
    (it never touches the Pi; Wi-Fi passwords are blanked), then
    `deploy/run-local.sh` to develop against the real readings.
 
+If the hotspot shows up but phones can't connect or the page won't load:
+wait 5 minutes (a watchdog restarts a stuck hotspot by itself). Still
+broken? Unplug the box's power for 10 seconds and plug it back in.
+
 ## 4. If an update goes wrong
 
 The Pi keeps working on the old code if the installer fails partway. To go
