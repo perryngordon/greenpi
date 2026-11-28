@@ -776,8 +776,19 @@
                 : '';
 
             // Hero: main sensor big, others (e.g. Outside) beside it
+            // With a single sensor the right half shows the sky instead (until
+            // an Outside sensor is added).
+            const skyPanel = sun ? `<div class="hidden md:block rounded-2xl bg-white/10 p-5 self-start">
+                    <h3 class="text-lg font-semibold mb-3">The sky today</h3>
+                    <dl class="grid grid-cols-2 gap-y-2 text-sm">
+                        <dt class="text-green-50/80">🌅 Sunrise</dt><dd class="font-semibold">${clock(sun.sunrise)}</dd>
+                        <dt class="text-green-50/80">🌇 Sunset</dt><dd class="font-semibold">${clock(sun.sunset)}</dd>
+                        <dt class="text-green-50/80">☀️ Daylight</dt><dd class="font-semibold">${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min
+                            <span class="font-normal text-green-50/75">(${sun.daylight_change_minutes > 0 ? '+' : ''}${sun.daylight_change_minutes} min vs yesterday)</span></dd>
+                        ${sun.moon ? `<dt class="text-green-50/80">${sun.moon.emoji} Moon</dt><dd class="font-semibold">${escHtml(sun.moon.name)}, ${sun.moon.illumination_pct}%</dd>` : ''}
+                    </dl></div>` : '';
             document.getElementById('hero-main').innerHTML = sensors.length
-                ? sensors.map((s, i) => heroCard(s, i, main)).join('')
+                ? sensors.map((s, i) => heroCard(s, i, main)).join('') + (sensors.length === 1 ? skyPanel : '')
                 : '<p class="text-green-50/90">No climate sensors yet. Add one on the Sensors page.</p>';
             const newest = sensors.map(s => s.latest && s.latest.timestamp).filter(Boolean).sort().pop();
             document.getElementById('climate-updated').innerText =
@@ -852,9 +863,9 @@
             document.getElementById('climate-daily').innerHTML = days.map(d => {
                 const t = d.temperature_f, h = d.humidity_pct;
                 const label = d.date === todayStr ? 'Today' :
-                    new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+                    new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
                 const frost = t.min < 32;
-                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 6.5rem 3.2rem 1fr 3.2rem 3.5rem">
+                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 3.6rem 3rem minmax(3rem, 1fr) 3rem 3.2rem">
                     <span class="${d.date === todayStr ? 'font-semibold' : 'text-gray-600'}">${label}</span>
                     <span class="text-right ${frost ? 'text-red-600 font-semibold' : 'text-gray-500'}" title="${frost ? 'Frost' : 'Low'}">${frost ? '❄️' : '↓'} ${Math.round(t.min)}°</span>
                     ${rangeBar(t.min, t.max, lo, hi, 'linear-gradient(90deg, #fdba74, #ea580c)', null, '#f3f4f6')}
