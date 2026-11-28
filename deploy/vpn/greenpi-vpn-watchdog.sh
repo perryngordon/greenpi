@@ -12,5 +12,12 @@ fi
 if ping -c 3 -W 3 -q "$HUB" >/dev/null 2>&1; then
   exit 0
 fi
+# The Wi-Fi uplink may have given up (NetworkManager stops after failed tries,
+# e.g. after a USB hiccup on 2026-11-28): nudge it before restarting the tunnel.
+if [ "$(nmcli -g GENERAL.STATE device show wlsta0 2>/dev/null | cut -d' ' -f1)" != 100 ]; then
+  echo "wlsta0 not connected; asking NetworkManager to reconnect it"
+  nmcli device connect wlsta0 >/dev/null 2>&1 || true
+  sleep 15
+fi
 echo "wg0 stale (last handshake ${last:-none}, now $now); restarting wg-quick@wg0"
 systemctl restart wg-quick@wg0

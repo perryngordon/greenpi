@@ -106,6 +106,10 @@ def apply_client(config):
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip() or "nmcli failed")
+    # NM's default gives up after a few failed tries and can sit idle for many
+    # minutes (seen 2026-11-28 after a USB hiccup) - keep retrying forever.
+    subprocess.run(["sudo", "nmcli", "connection", "modify", ssid,
+                    "connection.autoconnect-retries", "0"], check=False)
 
 
 def _get_config():
