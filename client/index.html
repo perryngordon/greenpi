@@ -91,7 +91,7 @@
             <header class="mb-8 flex items-center justify-between flex-wrap gap-4">
                 <div>
                     <h2 class="text-3xl font-semibold text-green-800">Sensors</h2>
-                    <p class="text-gray-600">Real-time hardware monitoring.</p>
+                    <p class="text-gray-600">Everything plugged into the greenhouse box. New ones show up here by themselves; an admin names them to start logging.</p>
                 </div>
                 <label class="flex items-center space-x-2 text-sm font-medium text-gray-700">
                     <input type="checkbox" id="auto-refresh" class="h-4 w-4 text-green-600" onchange="toggleAutoRefresh()">
@@ -107,6 +107,7 @@
                 </button>
                 <div class="card p-6 border-2 border-green-200">
                     <h2 id="details-title" class="text-xl font-bold mb-4">Sensor Details</h2>
+                    <div id="details-edit"></div>
                     <div id="details-content"></div>
                     <button onclick="backToList()" class="mt-6 w-full md:w-auto inline-flex justify-center items-center gap-2 bg-green-600 text-white font-semibold px-6 py-3 rounded-lg hover:bg-green-700">
                         <span aria-hidden="true" class="text-xl leading-none">&larr;</span> Back to all sensors
@@ -379,23 +380,42 @@
             if (location.hash.startsWith('#sensor-')) history.replaceState(null, '', '#/sensors');
         }
 
+        // Who is looking (admins can add / rename sensors). Cached for a minute.
+        let viewer = null, viewerAt = 0;
+        async function getViewer() {
+            if (viewer && Date.now() - viewerAt < 60000) return viewer;
+            try { viewer = await (await fetch('/api/me/')).json(); } catch (e) { viewer = {}; }
+            viewerAt = Date.now();
+            return viewer;
+        }
+        const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const isNewSensor = s => String(s.id).startsWith('discovered_');
+        function everyText(sec) {
+            if (!sec) return '';
+            if (sec < 60) return `every ${sec} s`;
+            if (sec < 3600) return `every ${Math.round(sec / 60)} min`;
+            return `every ${Math.round(sec / 3600)} h`;
+        }
+
         async function loadSensors() {
             try {
-                const response = await fetch('/api/sensors/');
+                const [response, me] = await Promise.all([fetch('/api/sensors/'), getViewer()]);
                 const data = await response.json();
                 const sensors = data.sensors || [];
                 const container = document.getElementById('sensor-list');
                 container.innerHTML = '';
                 sensors.forEach(sensor => {
+                    const fresh = isNewSensor(sensor);
                     const card = document.createElement('div');
-                    card.className = 'card p-6 hover:bg-green-50 cursor-pointer transition';
+                    card.className = 'card p-6 hover:bg-green-50 cursor-pointer transition' + (fresh ? ' border-2 border-dashed border-amber-300' : '');
+                    const badge = fresh
+                        ? `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">New · ${me.is_staff ? 'tap to set up' : 'an admin can add it'}</span>`
+                        : `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Logging ${everyText(sensor.sample_interval_seconds)}</span>`;
                     card.innerHTML = `
-                        <h3 class="text-lg font-bold">${sensor.name || sensor.address}</h3>
-                        <p class="text-sm text-gray-500">${sensor.type}</p>
-                        <p class="mt-2">${sensor.description || ''}</p>
-                        <span class="inline-block mt-2 px-2 py-1 text-xs font-semibold rounded ${sensor.status === 'configured' ? 'bg-green-200 text-green-800' : 'bg-yellow-200 text-yellow-800'}">
-                            ${sensor.status}
-                        </span>
+                        <h3 class="text-lg font-bold">${escHtml(sensor.name || sensor.address)}</h3>
+                        <p class="text-sm text-gray-500">I2C ${escHtml(sensor.address)}</p>
+                        ${sensor.description ? `<p class="mt-2">${escHtml(sensor.description)}</p>` : ''}
+                        ${badge}
                     `;
                     card.onclick = () => showDetails(sensor);
                     container.appendChild(card);
@@ -403,6 +423,76 @@
             } catch (e) {
                 console.error("Failed to load sensors", e);
             }
+        }
+
+        // Set-up / edit panel (admins). Lives outside #details-content so the
+        // 2 s auto-refresh of readings never wipes what you're typing.
+        async function renderSensorEdit(sensor, flash) {
+            const box = document.getElementById('details-edit');
+            const me = await getViewer();
+            const fresh = isNewSensor(sensor);
+            if (!me.is_staff) {
+                box.innerHTML = fresh
+                    ? `<p class="mb-4 p-3 rounded-lg bg-amber-50 text-amber-900 text-sm">This sensor was just found on the box. An admin can log in and add it to start logging.</p>`
+                    : '';
+                return;
+            }
+            const climate = !(sensor.metadata && sensor.metadata.climate === false);
+            const interval = sensor.sample_interval_seconds || 60;
+            const opts = [[60, 'every minute'], [300, 'every 5 minutes'], [900, 'every 15 minutes'], [3600, 'every hour']];
+            if (!opts.some(o => o[0] === interval)) opts.unshift([interval, everyText(interval)]);
+            box.innerHTML = `
+                <details ${fresh || flash ? 'open' : ''} class="mb-6 rounded-xl border border-green-200 bg-green-50/60">
+                    <summary class="cursor-pointer select-none px-4 py-3 font-semibold text-green-900">
+                        ${fresh ? '➕ Add this sensor' : '✏️ Edit name, place & logging'}</summary>
+                    <form id="sensor-form" class="px-4 pb-4 grid gap-3 md:grid-cols-2">
+                        <label class="text-sm">Name <span class="text-gray-500">(shown on the climate page, keep it short)</span>
+                            <input id="sf-name" required maxlength="60" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+                                   placeholder="e.g. Inside, Outside, Tomato bed" value="${fresh ? '' : escHtml(sensor.name)}"></label>
+                        <label class="text-sm">Where it is / notes
+                            <input id="sf-desc" maxlength="200" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+                                   placeholder="e.g. north wall, shaded, 1 m up" value="${escHtml(sensor.description || '')}"></label>
+                        <label class="text-sm">Save a reading
+                            <select id="sf-interval" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 bg-white">
+                                ${opts.map(([v, t]) => `<option value="${v}" ${v === interval ? 'selected' : ''}>${t}</option>`).join('')}
+                            </select></label>
+                        <label class="text-sm flex items-center gap-2 md:mt-6">
+                            <input id="sf-climate" type="checkbox" class="h-4 w-4" ${climate ? 'checked' : ''}>
+                            Show on the climate page (if it measures temperature or humidity)</label>
+                        <div class="md:col-span-2 flex items-center gap-3">
+                            <button class="px-4 py-2 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700">${fresh ? 'Add sensor' : 'Save'}</button>
+                            <span id="sf-msg" class="text-sm"></span>
+                        </div>
+                    </form>
+                </details>`;
+            if (flash) { const m = document.getElementById('sf-msg'); m.className = 'text-sm text-green-700'; m.textContent = flash; }
+            document.getElementById('sensor-form').addEventListener('submit', async ev => {
+                ev.preventDefault();
+                const msg = document.getElementById('sf-msg');
+                msg.className = 'text-sm text-gray-600'; msg.textContent = 'Saving…';
+                const body = {
+                    id: sensor.id, address: sensor.address, type: sensor.type,
+                    name: document.getElementById('sf-name').value,
+                    description: document.getElementById('sf-desc').value,
+                    sample_interval_seconds: Number(document.getElementById('sf-interval').value),
+                    show_on_climate: document.getElementById('sf-climate').checked,
+                };
+                let r, out = {};
+                try {
+                    r = await fetch('/api/sensors/configure/', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() }, body: JSON.stringify(body) });
+                    out = await r.json();
+                } catch (e) { out = { message: 'Could not reach the greenhouse box.' }; }
+                if (!r || !r.ok) { msg.className = 'text-sm text-red-700'; msg.textContent = out.message || out.error || 'Not saved.'; return; }
+                msg.className = 'text-sm text-green-700'; msg.textContent = 'Saved ✓';
+                const updated = { ...sensor, ...body, id: out.id || sensor.id, status: 'configured',
+                                  metadata: { ...(sensor.metadata || {}), ...(body.show_on_climate ? {} : { climate: false }) } };
+                if (body.show_on_climate && updated.metadata) delete updated.metadata.climate;
+                selectedSensor = updated;
+                document.getElementById('details-title').innerText = updated.name;
+                if (String(updated.id) !== String(sensor.id)) history.replaceState({ sensor: updated.id }, '', `#sensor-${updated.id}`);
+                renderSensorEdit(updated, 'Saved ✓ — it will start logging within a minute.');
+                loadSensors();
+            });
         }
 
         // Maps raw reading keys to a friendly label and unit. Unknown keys fall
@@ -418,6 +508,9 @@
             uva_raw:       { label: 'UVA (raw)',         unit: 'counts' },
             uvb_raw:       { label: 'UVB (raw)',         unit: 'counts' },
             uvc_raw:       { label: 'UVC (raw)',         unit: 'counts' },
+            pressure_hpa:  { label: 'Air pressure',      unit: 'hPa' },
+            capacitance_pf:{ label: 'Soil capacitance',  unit: 'pF' },
+            raw_count:     { label: 'Soil raw count',    unit: '' },
         };
 
         function formatReading(key, value) {
@@ -533,7 +626,9 @@
             selectedSensor = sensor;
             document.getElementById('sensor-list').classList.add('hidden');
             document.getElementById('details').classList.remove('hidden');
-            document.getElementById('details-title').innerText = sensor.name || sensor.address;
+            document.getElementById('details-title').innerText = isNewSensor(sensor) ? `New sensor at ${sensor.address}` : (sensor.name || sensor.address);
+            document.getElementById('details-edit').innerHTML = '';
+            renderSensorEdit(sensor);
             loadReadings(sensor);
         }
 

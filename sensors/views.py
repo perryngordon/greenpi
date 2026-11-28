@@ -18,6 +18,21 @@ SENSOR_METADATA = {
         'name': 'SparkFun Humidity Sensor (SHTC3)',
         'metadata': {'manufacturer': 'SparkFun', 'model': 'SHTC3'}
     },
+    '0x76': {
+        'type': 'i2c',
+        'name': 'SparkFun BME688 (temperature, humidity, pressure)',
+        'metadata': {'manufacturer': 'SparkFun', 'model': 'BME688'}
+    },
+    '0x77': {
+        'type': 'i2c',
+        'name': 'SparkFun BME688 (temperature, humidity, pressure)',
+        'metadata': {'manufacturer': 'SparkFun', 'model': 'BME688'}
+    },
+    '0x37': {
+        'type': 'i2c',
+        'name': 'SparkFun soil moisture (capacitive)',
+        'metadata': {'manufacturer': 'SparkFun', 'model': 'SEN-30480'}
+    },
     # Add more as needed
 }
 
@@ -58,40 +73,59 @@ def mock_sensor_list(request):
     return JsonResponse({"sensors": get_sensor_list(request)})
 
 def configure_sensor(request):
-    from config.api import staff_only
+    """
+    Admin only. POST {id, name, description?, address?, type?,
+    sample_interval_seconds?, show_on_climate?}. id "discovered_0x76" adds a
+    sensor found on the bus; a numeric id edits an existing one.
+    """
+    from config.api import bad_request, staff_only
     denied = staff_only(request)
     if denied:
         return denied
-    if request.method == "POST":
+    if request.method != "POST":
+        return JsonResponse({"error": "POST only"}, status=405)
+    try:
         data = json.loads(request.body)
-        sensor_id = data.get("id")
-        name = data.get("name")
-        description = data.get("description")
-        address = data.get("address")
-        sensor_type = data.get("type")
-        sample_interval = data.get("sample_interval_seconds")
+    except ValueError:
+        return bad_request("Invalid JSON.")
+    sensor_id = str(data.get("id") or "")
+    name = (data.get("name") or "").strip()
+    if not name:
+        return bad_request("Give the sensor a name.")
+    try:
+        interval = data.get("sample_interval_seconds")
+        interval = None if interval in (None, "") else int(interval)
+    except (TypeError, ValueError):
+        return bad_request("Sampling interval must be a number of seconds.")
+    if interval is not None and not 10 <= interval <= 86400:
+        return bad_request("Sampling interval must be between 10 seconds and a day.")
 
-        if sensor_id.startswith("discovered_"):
-            sensor = Sensor(
-                name=name,
-                description=description,
-                sensor_type=sensor_type,
-                address=address,
-                status='configured'
-            )
-            if sample_interval is not None:
-                sensor.sample_interval_seconds = int(sample_interval)
-            sensor.save()
-            return JsonResponse({"status": "success", "message": "Sensor configured"})
+    if sensor_id.startswith("discovered_"):
+        address = sensor_id[len("discovered_"):]
+        if Sensor.objects.filter(address=address).exists():
+            return bad_request("That sensor has already been added.")
+        meta = SENSOR_METADATA.get(address, {"type": "i2c", "metadata": {}})
+        sensor = Sensor(address=address, sensor_type=data.get("type") or meta["type"],
+                        metadata=dict(meta["metadata"]))
+        message = "Sensor added"
+    else:
+        sensor = Sensor.objects.filter(id=sensor_id).first()
+        if sensor is None:
+            return JsonResponse({"error": "No such sensor."}, status=404)
+        message = "Sensor updated"
+    sensor.name = name[:255]
+    sensor.description = (data.get("description") or "").strip()
+    sensor.status = "configured"
+    if interval is not None:
+        sensor.sample_interval_seconds = interval
+    if "show_on_climate" in data:
+        sensor.metadata = dict(sensor.metadata or {})
+        if data["show_on_climate"]:
+            sensor.metadata.pop("climate", None)
         else:
-            sensor = Sensor.objects.get(id=sensor_id)
-            sensor.name = name
-            sensor.description = description
-            sensor.status = 'configured'
-            if sample_interval is not None:
-                sensor.sample_interval_seconds = int(sample_interval)
-            sensor.save()
-            return JsonResponse({"status": "success", "message": "Sensor updated"})
+            sensor.metadata["climate"] = False
+    sensor.save()
+    return JsonResponse({"status": "success", "message": message, "id": str(sensor.id)})
 
 def get_sensor_readings(request, sensor_id):
     if sensor_id.startswith("discovered_"):

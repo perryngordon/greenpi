@@ -270,3 +270,50 @@ class StagingTests(TestCase):
             self.assertIsNotNone(self.client.get("/api/me/").json()["staging"])
         with override_settings(GREENPI_STAGING=False):   # also when run on a dev laptop in staging mode
             self.assertIsNone(self.client.get("/api/me/").json()["staging"])
+
+
+class ConfigureSensorTests(TestCase):
+    URL = '/api/sensors/configure/'
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.admin = get_user_model().objects.create_user('boss', password='x', is_staff=True)
+        self.client.force_login(self.admin)
+
+    def post(self, body):
+        import json
+        return self.client.post(self.URL, json.dumps(body), content_type='application/json')
+
+    def test_add_discovered_sensor(self):
+        r = self.post({'id': 'discovered_0x76', 'name': 'Outside', 'description': 'north wall',
+                       'sample_interval_seconds': 300, 'show_on_climate': True})
+        self.assertEqual(r.status_code, 200)
+        s = Sensor.objects.get(address='0x76')
+        self.assertEqual((s.name, s.description, s.status, s.sample_interval_seconds),
+                         ('Outside', 'north wall', 'configured', 300))
+        self.assertEqual(s.metadata.get('model'), 'BME688')
+        self.assertEqual(self.post({'id': 'discovered_0x76', 'name': 'Again'}).status_code, 400)
+
+    def test_rename_and_hide_from_climate(self):
+        s = Sensor.objects.create(address='0x70', sensor_type='i2c', name='Air temp & humidity (SHTC3)',
+                                  status='configured')
+        r = self.post({'id': str(s.id), 'name': 'Inside', 'show_on_climate': False})
+        self.assertEqual(r.status_code, 200)
+        s.refresh_from_db()
+        self.assertEqual(s.name, 'Inside')
+        self.assertIs(s.metadata['climate'], False)
+        self.post({'id': str(s.id), 'name': 'Inside', 'show_on_climate': True})
+        s.refresh_from_db()
+        self.assertNotIn('climate', s.metadata)
+
+    def test_validation(self):
+        self.assertEqual(self.post({'id': 'discovered_0x37', 'name': '  '}).status_code, 400)
+        self.assertEqual(self.post({'id': 'discovered_0x37', 'name': 'Soil',
+                                    'sample_interval_seconds': 2}).status_code, 400)
+        self.assertEqual(self.post({'id': '999', 'name': 'Ghost'}).status_code, 404)
+
+    def test_gardener_cannot_configure(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('gardener', password='x'))
+        self.assertEqual(self.post({'id': 'discovered_0x37', 'name': 'Soil'}).status_code, 403)
+        self.assertFalse(Sensor.objects.filter(address='0x37').exists())
