@@ -57,7 +57,7 @@ Off-device, use staging mode: real I2C calls fail without a bus (`smbus2` isn't 
   | 0x37 | SparkFun capacitive soil (SEN-30480, CY8CMBR3102) | `SoilCapacitiveDriver` | sleeps and NAKs the first transaction (driver + bus scan retry); `capacitance_pf` is absolute (7 pF dry), `raw_count` re-tunes on every chip power-up; moisture % not calibrated yet |
 
   A bad/miswired board can hold SDA low and make every address answer in `i2cdetect` — unplug things one by one. The sampler skips a sensor that throws `OSError` so one bad board can't stop logging. New driver = real class in `drivers.py`, register its address in `services.DRIVERS`, a simulated twin in `simulated.py`, and a test built from one real raw reading.
-- **Also on the box:** CH340 USB-RS485 adapter for the solar charge controller (Modbus, model not identified yet, no driver). Printable sensor shield: `hardware/sensor-shield/`.
+- **Also on the box:** CH340 USB-RS485 adapter for the solar charge controller (Modbus, model not identified yet, no driver yet). `ssh admin@10.42.0.1 greenpi-modbus-probe` (`sensors/modbus_probe.py`) sweeps bauds/ids, tries EPEver and Renogy/SRNE registers and saves raw reads to `surveys/modbus-*.json`; write the driver from those. Printable sensor shield: `hardware/sensor-shield/`.
 
 ## Known gotchas
 

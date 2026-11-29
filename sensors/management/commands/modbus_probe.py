@@ -21,7 +21,7 @@ class Command(BaseCommand):
         if not port:
             self.stderr.write("No USB serial adapter found (is the RS485 dongle plugged in?).")
             return
-        self.stdout.write(f"Probing {port} for a Modbus charge controller (about 15 s if nothing answers) ...")
+        self.stdout.write(f"Probing {port} for a Modbus charge controller (about 20 s if nothing answers) ...")
         result = probe(serial_reader(port), rounds=rounds, log=self.stdout.write)
         result.update({"port": port, "when": time.strftime("%Y-%m-%d %H:%M:%S %Z")})
 
