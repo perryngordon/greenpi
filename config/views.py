@@ -6,8 +6,15 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 @ensure_csrf_cookie  # the page's JS sends this cookie back as X-CSRFToken on POSTs
 def home(request):
     # Serve the single-page client directly (not via the template engine).
+    # "?v=__V__" on our own scripts becomes the file's modified time, so phones
+    # fetch a fresh copy after an update instead of running a cached old one.
     with open(settings.BASE_DIR / 'client' / 'index.html') as f:
-        return HttpResponse(f.read())
+        html = f.read()
+    try:
+        v = str(int((settings.BASE_DIR / 'client' / 'static' / 'js' / 'content.js').stat().st_mtime))
+    except OSError:
+        v = '0'
+    return HttpResponse(html.replace('?v=__V__', '?v=' + v))
 
 
 def preview(request):
