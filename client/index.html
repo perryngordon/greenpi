@@ -698,7 +698,10 @@
         //   green  = "all good" status          red = needs attention now (alerts only)
         //   everything else neutral. Highs/lows are arrows, never colours.
         // A second/third sensor (e.g. Outside) = another shade + dashed line.
-        let climateHours = 24;
+        // Chart range: 7 days by default (day/night swings stay crisp); each
+        // device remembers the last range picked.
+        let climateHours = 168;
+        try { const h = Number(localStorage.getItem('climateHours')); if ([24, 168, 720, 2160].includes(h)) climateHours = h; } catch (e) {}
         let climateChart = null;
         const TEMP = '#ea580c', RH = '#0d9488';
         const TEMP_SHADES = [TEMP, '#c2410c', '#fb923c', '#9a3412'];
@@ -1188,6 +1191,7 @@
 
         document.querySelectorAll('.range-btn').forEach(b => b.addEventListener('click', () => {
             climateHours = Number(b.dataset.hours);
+            try { localStorage.setItem('climateHours', String(climateHours)); } catch (e) {}
             loadClimate();
         }));
         setInterval(() => {
