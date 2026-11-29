@@ -393,3 +393,15 @@ class BarometerTests(TestCase):
         SensorReading.objects.create(sensor=s, values={'temperature_f': 30.0, 'pressure_hpa': 723.5})
         b = self.client.get('/api/climate/').json()['barometer']
         self.assertIsNone(b['trend_3h_hpa'])
+
+
+class SeedDefaultsTests(TestCase):
+    def test_fresh_install_gets_the_known_sensors(self):
+        call_command('seed_defaults', verbosity=0)
+        self.assertEqual(set(Sensor.objects.values_list('address', flat=True)), {'0x70', '0x74'})
+
+    def test_removed_sensor_is_not_brought_back(self):
+        Sensor.objects.create(address='0x70', sensor_type='i2c', name='Inside', status='configured')
+        call_command('seed_defaults', verbosity=0)   # e.g. an installer run after UV was removed
+        self.assertFalse(Sensor.objects.filter(address='0x74').exists())
+        self.assertEqual(Sensor.objects.get(address='0x70').name, 'Inside')
