@@ -31,7 +31,8 @@ rename_by_mac() {  # mac newname
     echo "renamed $cur -> $2"
   fi
 }
-rename_by_mac 60:38:e0:09:cc:9c wlap0
+# (The hotspot radio is the CM4's onboard Wi-Fi, named wlap0 by its bus path in
+# 12-greenpi-onboard-wlap0.link; the retired Linksys is no longer renamed.)
 rename_by_mac e0:e1:a9:93:c8:e1 wlsta0
 sudo systemctl reload NetworkManager
 
