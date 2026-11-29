@@ -968,14 +968,98 @@
         function titleCase(s) { return String(s).replace(/\b\w/g, c => c.toUpperCase()); }
         // Drawn moon: the real lit fraction, lit on the right while waxing
         // (northern hemisphere), on the left while waning.
-        function moonIcon(moon, size) {
+        function moonIcon(moon, size, edge = '#14532d') {
             const f = Math.max(0, Math.min(1, (moon.illumination_pct || 0) / 100)), r = 10;
-            const waxing = (moon.phase ?? 0) < 14.77;
+            const waxing = (moon.phase ?? 0) < 14;   // astral's phase scale: 0 new, 7 first quarter, 14 full, 21 last quarter
             const rx = (Math.abs(1 - 2 * f) * r).toFixed(2);
             const lit = f < 0.02 ? '' : f > 0.98 ? `<circle r="${r}" fill="#fef3c7"/>`
                 : `<path d="M0 ${-r} A${r} ${r} 0 0 1 0 ${r} A${rx} ${r} 0 0 ${f > 0.5 ? 1 : 0} 0 ${-r}Z" fill="#fef3c7"${waxing ? '' : ' transform="scale(-1 1)"'}/>`;
             return `<svg viewBox="-12 -12 24 24" width="${size}" height="${size}" class="inline-block shrink-0" role="img" aria-label="${escHtml(moon.name)}">
-                <circle r="${r}" fill="#334155"/>${lit}<circle r="${r}" fill="none" stroke="#14532d" stroke-width="1.2"/></svg>`;
+                <circle r="${r}" fill="#334155"/>${lit}<circle r="${r}" fill="none" stroke="${edge}" stroke-width="1.2"/></svg>`;
+        }
+
+        // ---- Moon wisdom: planting-by-the-moon folklore, in a night-sky panel ----
+        const LUNAR_DAYS = 29.53;
+        let lastMoon = null;
+        const FULL_MOON_NAMES = ['Wolf', 'Snow', 'Worm', 'Pink', 'Flower', 'Strawberry',
+                                 'Buck', 'Sturgeon', 'Harvest', "Hunter's", 'Beaver', 'Cold'];
+        const MOON_QUARTERS = [
+            { to: 7.38, title: 'Leafy greens time', icon: '🥬',
+              text: 'Waxing crescent: the old rule says sow and transplant crops you eat the leaves of.',
+              list: ['Lettuce, spinach, kale, chard', 'Cabbage, broccoli, celery', 'Leafy herbs: basil, parsley, cilantro'] },
+            { to: 14.77, title: 'Fruit & seed time', icon: '🍅',
+              text: 'Waxing toward full: sow crops that fruit above ground.',
+              list: ['Tomatoes, peppers, eggplant', 'Beans, peas', 'Squash, cucumbers, melons'] },
+            { to: 22.15, title: 'Roots & bulbs time', icon: '🥕',
+              text: 'Waning after full: the energy "goes down", so plant what grows below ground.',
+              list: ['Carrots, beets, radishes', 'Garlic, onions, potatoes', 'Transplant perennials, take cuttings'] },
+            { to: 99, title: 'Rest & tidy time', icon: '🧹',
+              text: 'Last quarter to new moon: a resting phase. Sow nothing; look after the place.',
+              list: ['Weed and prune', 'Turn the compost', 'Harvest for storage, fix things, plan the next sowing'] },
+        ];
+        function moonAt(p) {   // synthetic moon for the cycle strip
+            return { phase: p * 28 / LUNAR_DAYS, name: '', illumination_pct: Math.round((1 - Math.cos(2 * Math.PI * p / LUNAR_DAYS)) / 2 * 100) };
+        }
+        function showMoonWisdom() {
+            const m = lastMoon;
+            if (!m) return;
+            const p = (m.phase ?? 0) * LUNAR_DAYS / 28;   // astral 0-28 scale -> days into the cycle
+            const q = MOON_QUARTERS.find(x => p < x.to);
+            const day = 86400000, today = new Date();
+            const toFull = ((14.77 - p) % LUNAR_DAYS + LUNAR_DAYS) % LUNAR_DAYS;
+            const toNew = ((LUNAR_DAYS - p) % LUNAR_DAYS + LUNAR_DAYS) % LUNAR_DAYS;
+            const fullDate = new Date(today.getTime() + toFull * day), newDate = new Date(today.getTime() + toNew * day);
+            const fmtD = d => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            const inDays = n => n < 1 ? 'tonight' : `in ${Math.round(n)} day${Math.round(n) === 1 ? '' : 's'}`;
+            const nearFull = toFull < 2 || toFull > LUNAR_DAYS - 2, nearNew = toNew < 2 || toNew > LUNAR_DAYS - 2;
+            const tonight = nearFull
+                ? '🌕 Bright moonlit nights only happen when the sky is clear, and clear nights are the coldest. Check the greenhouse doesn’t drop below freezing.'
+                : nearNew ? '🌌 Dark skies: at 9,400 ft the Milky Way is spectacular on a clear night.' : '';
+            // Stars: fixed pseudo-random positions so they don't jump around.
+            let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+            const stars = Array.from({ length: 60 }, () => `<circle cx="${(rnd() * 100).toFixed(1)}" cy="${(rnd() * 100).toFixed(1)}" r="${(rnd() * 0.35 + 0.1).toFixed(2)}" fill="#fff" opacity="${(rnd() * 0.6 + 0.3).toFixed(2)}"/>`).join('');
+            const strip = [0, 3.7, 7.4, 11.1, 14.8, 18.5, 22.1, 25.8].map(sp => {
+                const on = Math.abs(((p - sp + LUNAR_DAYS / 2) % LUNAR_DAYS + LUNAR_DAYS) % LUNAR_DAYS - LUNAR_DAYS / 2) < 1.85;
+                return `<div class="flex flex-col items-center ${on ? '' : 'opacity-50'}">${moonIcon(moonAt(sp), on ? 30 : 22, '#a5b4fc')}
+                    ${on ? '<span class="mt-1 text-[10px] font-bold text-amber-200">NOW</span>' : '<span class="mt-1 text-[10px]">&nbsp;</span>'}</div>`;
+            }).join('');
+            let ov = document.getElementById('moon-overlay');
+            if (!ov) {
+                ov = document.createElement('div');
+                ov.id = 'moon-overlay';
+                ov.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60';
+                ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) ov.remove(); });
+                document.addEventListener('keydown', function esc(e) {
+                    if (e.key === 'Escape' && document.getElementById('moon-overlay')) { document.getElementById('moon-overlay').remove(); }
+                });
+                document.body.appendChild(ov);
+            }
+            ov.innerHTML = `<div class="relative w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl text-indigo-50 shadow-2xl"
+                    style="background: radial-gradient(ellipse at 50% 0%, #4338ca 0%, #1e1b4b 55%, #0b1026 100%);" role="dialog" aria-label="Moon and garden">
+                <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${stars}</svg>
+                <button data-close class="absolute top-3 right-4 text-2xl text-indigo-200 hover:text-white" aria-label="Close">✕</button>
+                <div class="relative p-6 md:p-8">
+                    <div class="flex flex-col items-center text-center">
+                        <div style="filter: drop-shadow(0 0 22px rgba(254,243,199,.55));">${moonIcon(m, 120, '#c7d2fe')}</div>
+                        <h2 class="mt-4 text-3xl font-extrabold text-white">${escHtml(titleCase(m.name))}</h2>
+                        <p class="text-indigo-200">${m.illumination_pct}% lit · day ${Math.round(p)} of ${Math.round(LUNAR_DAYS)}</p>
+                    </div>
+                    <div class="mt-5 flex justify-between items-end px-1">${strip}</div>
+                    <div class="mt-6 rounded-2xl bg-indigo-950/85 border border-white/15 p-5">
+                        <h3 class="text-xl font-bold text-amber-100">${q.icon} ${q.title}</h3>
+                        <p class="mt-1 text-indigo-100">${q.text}</p>
+                        <ul class="mt-3 space-y-1">${q.list.map(x => `<li>🌱 ${x}</li>`).join('')}</ul>
+                    </div>
+                    ${tonight ? `<p class="mt-4 rounded-2xl bg-amber-200/15 border border-amber-200/25 p-4 text-amber-50">${tonight}</p>` : ''}
+                    <dl class="mt-5 grid grid-cols-2 gap-3 text-sm">
+                        <div class="rounded-xl bg-indigo-950/80 p-3"><dt class="text-indigo-300">Next full moon</dt>
+                            <dd class="font-semibold text-white">${fmtD(fullDate)} · ${inDays(toFull)}</dd>
+                            <dd class="text-amber-200">${FULL_MOON_NAMES[fullDate.getMonth()]} Moon</dd></div>
+                        <div class="rounded-xl bg-indigo-950/80 p-3"><dt class="text-indigo-300">Next new moon</dt>
+                            <dd class="font-semibold text-white">${fmtD(newDate)} · ${inDays(toNew)}</dd></div>
+                    </dl>
+                    <p class="mt-5 text-xs text-indigo-300">Planting by the moon is folk tradition (farmers' almanacs, biodynamic growers), not proven science. It's harmless and gives the month a rhythm. Full moon names are the traditional North American ones.</p>
+                </div></div>`;
         }
 
         async function loadClimate() {
@@ -999,11 +1083,12 @@
             const now = new Date(), hr = now.getHours();
             const part = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
             document.getElementById('hero-greeting').innerText = part;
+            lastMoon = sun && sun.moon;
             document.getElementById('hero-date').innerText =
                 now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
             document.getElementById('hero-sun').innerHTML = sun
                 ? `<div>☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight</div>
-                   ${sun.moon ? `<div class="flex items-center gap-2 md:justify-end">${moonIcon(sun.moon, 26)}<span>${escHtml(titleCase(sun.moon.name))} · ${sun.moon.illumination_pct}% lit</span></div>` : ''}`
+                   ${sun.moon ? `<button type="button" onclick="showMoonWisdom()" class="flex items-center gap-2 md:ml-auto text-left hover:text-green-950 group" title="Moon & garden">${moonIcon(sun.moon, 26)}<span class="underline decoration-dotted decoration-green-700/60 underline-offset-4 group-hover:decoration-solid">${escHtml(titleCase(sun.moon.name))} · ${sun.moon.illumination_pct}% lit</span><span class="text-xs">✨</span></button>` : ''}`
                 : '';
 
             // Hero: main sensor big, others (e.g. Outside) beside it
