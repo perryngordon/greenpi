@@ -70,10 +70,13 @@
 
             <div class="rounded-3xl p-6 md:p-8 mb-6 text-white shadow-lg"
                  style="background: linear-gradient(135deg, #14532d 0%, #166534 45%, #4d7c0f 100%);">
-                <div class="hero-card flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-3 text-green-900"
+                <div class="hero-card grid gap-x-6 gap-y-2 md:grid-cols-2 items-center px-5 py-3 text-green-900"
                      style="background: #dcfce7; border-color: #bbf7d0;">
-                    <span id="hero-greeting" class="text-lg md:text-xl font-bold text-green-900">Greenhouse</span>
-                    <span id="hero-sun" class="text-sm md:text-base text-green-800"></span>
+                    <div>
+                        <div id="hero-greeting" class="text-xl md:text-2xl font-bold text-green-900">Greenhouse</div>
+                        <div id="hero-date" class="text-base md:text-lg font-semibold text-green-800"></div>
+                    </div>
+                    <div id="hero-sun" class="text-sm md:text-base text-green-800 md:text-right space-y-0.5"></div>
                 </div>
                 <div id="hero-main" class="mt-5 grid gap-4 md:grid-cols-2"></div>
                 <div class="hero-card mt-4 px-5 py-3">
@@ -962,6 +965,19 @@
             }).join('') || '<p class="py-2 text-gray-500 text-sm">No data yet.</p>';
         }
 
+        function titleCase(s) { return String(s).replace(/\b\w/g, c => c.toUpperCase()); }
+        // Drawn moon: the real lit fraction, lit on the right while waxing
+        // (northern hemisphere), on the left while waning.
+        function moonIcon(moon, size) {
+            const f = Math.max(0, Math.min(1, (moon.illumination_pct || 0) / 100)), r = 10;
+            const waxing = (moon.phase ?? 0) < 14.77;
+            const rx = (Math.abs(1 - 2 * f) * r).toFixed(2);
+            const lit = f < 0.02 ? '' : f > 0.98 ? `<circle r="${r}" fill="#fef3c7"/>`
+                : `<path d="M0 ${-r} A${r} ${r} 0 0 1 0 ${r} A${rx} ${r} 0 0 ${f > 0.5 ? 1 : 0} 0 ${-r}Z" fill="#fef3c7"${waxing ? '' : ' transform="scale(-1 1)"'}/>`;
+            return `<svg viewBox="-12 -12 24 24" width="${size}" height="${size}" class="inline-block shrink-0" role="img" aria-label="${escHtml(moon.name)}">
+                <circle r="${r}" fill="#334155"/>${lit}<circle r="${r}" fill="none" stroke="#14532d" stroke-width="1.2"/></svg>`;
+        }
+
         async function loadClimate() {
             document.querySelectorAll('.range-btn').forEach(b => {
                 const on = Number(b.dataset.hours) === climateHours;
@@ -982,10 +998,12 @@
             // Greeting + sun line
             const now = new Date(), hr = now.getHours();
             const part = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-            document.getElementById('hero-greeting').innerText =
-                `${part} · ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`;
-            document.getElementById('hero-sun').innerText = sun
-                ? `☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight${sun.moon ? ` · ${sun.moon.emoji} ${sun.moon.name}` : ''}`
+            document.getElementById('hero-greeting').innerText = part;
+            document.getElementById('hero-date').innerText =
+                now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+            document.getElementById('hero-sun').innerHTML = sun
+                ? `<div>☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight</div>
+                   ${sun.moon ? `<div class="flex items-center gap-2 md:justify-end">${moonIcon(sun.moon, 26)}<span>${escHtml(titleCase(sun.moon.name))} · ${sun.moon.illumination_pct}% lit</span></div>` : ''}`
                 : '';
 
             // Hero: main sensor big, others (e.g. Outside) beside it
@@ -998,7 +1016,7 @@
                         <dt class="text-green-50/80">🌇 Sunset</dt><dd class="font-semibold">${clock(sun.sunset)}</dd>
                         <dt class="text-green-50/80">☀️ Daylight</dt><dd class="font-semibold">${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min
                             <span class="font-normal text-green-50/75">(${sun.daylight_change_minutes > 0 ? '+' : ''}${sun.daylight_change_minutes} min vs yesterday)</span></dd>
-                        ${sun.moon ? `<dt class="text-green-50/80">${sun.moon.emoji} Moon</dt><dd class="font-semibold">${escHtml(sun.moon.name)}, ${sun.moon.illumination_pct}%</dd>` : ''}
+                        ${sun.moon ? `<dt class="text-green-50/80 flex items-center gap-1.5">${moonIcon(sun.moon, 16)} Moon</dt><dd class="font-semibold">${escHtml(titleCase(sun.moon.name))}, ${sun.moon.illumination_pct}%</dd>` : ''}
                     </dl></div>` : '';
             document.getElementById('hero-sun').classList.toggle('md:hidden', sensors.length === 1 && !!sun);
             document.getElementById('hero-main').innerHTML = sensors.length
