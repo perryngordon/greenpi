@@ -806,6 +806,7 @@
 
         // ---- Barometer -------------------------------------------------------
         let dataElevation = null;
+        let baroOpen = false;   // keep Details open across the 1-minute refresh
         const RANGE_NAMES = { 24: 'Last 24 h', 168: 'Last 7 days', 720: 'Last 30 days', 2160: 'This season' };
         // Classic aneroid dial marks (sea-level hPa; 28.5 .. 30.5 inHg).
         const BARO_MIN = 950, BARO_MAX = 1050;
@@ -897,12 +898,21 @@
                 <div>
                     <h3 class="text-lg font-bold">Air pressure</h3>
                     ${band ? `<p class="text-4xl font-extrabold text-violet-700 leading-tight mt-1">${here ? baroBadge(here[1], 40) + ' ' : ''}${band.word}</p>` : ''}
-                    ${sl != null ? `<p class="text-gray-700 mt-1"><span class="font-semibold">${inHg(sl)} inHg</span> · ${Math.round(sl)} hPa <span class="text-gray-400 text-sm">(sea level, like weather apps)</span></p>` : ''}
-                    <p class="mt-3 text-lg">${tr ? `<span class="text-violet-700 font-bold">${tr.arrow} ${tr.how}</span> <span class="text-gray-500 text-sm">${b.trend_3h_hpa > 0 ? '+' : ''}${b.trend_3h_hpa} hPa in 3 h</span>` : '<span class="text-gray-500">Trend shows after 3 hours of readings.</span>'}</p>
-                    ${tr ? `<p class="text-gray-700">${tr.say}</p>` : ''}
-                    <p class="text-xs text-gray-400 mt-3">${escHtml(b.sensor)} reads ${b.station_hpa} hPa${dataElevation ? ` at ${Math.round(dataElevation * 3.281).toLocaleString()} ft` : ''}. The arrow is the better forecast; the dial is a rule of thumb, especially in the mountains. Grey hand = 3 hours ago.</p>
-                    ${spark}
+                    <p class="mt-2 text-lg">${tr ? `<span class="text-violet-700 font-bold">${tr.arrow} ${tr.how}</span> <span class="text-gray-700">· ${tr.say}</span>` : '<span class="text-gray-500">Trend shows after 3 hours of readings.</span>'}</p>
+                    <details id="baro-details" class="mt-3 group"${baroOpen ? ' open' : ''}>
+                        <summary class="cursor-pointer select-none text-sm font-semibold text-violet-700 hover:text-violet-900 list-none flex items-center gap-1">
+                            <span class="inline-block transition-transform group-open:rotate-90">▸</span> Details</summary>
+                        <div class="mt-2 space-y-2 text-sm text-gray-700">
+                            ${sl != null ? `<p><span class="font-semibold">${inHg(sl)} inHg</span> · ${Math.round(sl)} hPa: the number your phone's weather app shows for Ward.
+                                Weather reports adjust every station to sea level so places at different heights compare; up here the actual air pressure is lower,
+                                ${b.station_hpa} hPa${dataElevation ? ` at ${Math.round(dataElevation * 3.281).toLocaleString()} ft` : ''}.</p>` : ''}
+                            ${tr ? `<p>Change over the last 3 hours: <b>${b.trend_3h_hpa > 0 ? '+' : ''}${b.trend_3h_hpa} hPa</b>. The grey hand on the dial shows where it was.</p>` : ''}
+                            <p class="text-gray-500">The arrow is the better forecast; the dial's words are a rule of thumb, especially in the mountains. Reading from ${escHtml(b.sensor)}.</p>
+                            ${spark}
+                        </div>
+                    </details>
                 </div></div>`;
+            document.getElementById('baro-details').addEventListener('toggle', e => { baroOpen = e.target.open; });
         }
 
         // ---- Last 14 days: a tab per temperature sensor + Difference -------------
