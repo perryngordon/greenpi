@@ -841,7 +841,8 @@
             const labels = BARO_LABELS.map(([v, t, icon]) => {
                 const [x, y] = pt(v, r), [ix, iy] = pt(v, r + 36), on = here && here[1] === t;
                 return `<text x="${x}" y="${y}" dy="3.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#5b21b6">${t}</text>
-                    <text x="${ix}" y="${iy}" dy="${on ? 7 : 5}" text-anchor="middle" font-size="${on ? 22 : 15}" opacity="${on ? 1 : .45}">${icon}</text>`;
+                    <circle cx="${ix}" cy="${iy}" r="${on ? 17 : 13}" fill="${on ? '#8b5cf6' : '#c4b5fd'}" stroke="${on ? '#5b21b6' : '#a78bfa'}" stroke-width="${on ? 2 : 1}"/>
+                    <text x="${ix}" y="${iy}" dy="${on ? 6.5 : 5}" text-anchor="middle" font-size="${on ? 19 : 14}">${icon}</text>`;
             }).join('');
             const needle = v => { const [x, y] = pt(v, r - 16); return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"`; };
             const was = sl != null && b.trend_3h_hpa != null ? sl - b.trend_3h_hpa * (sl / b.station_hpa) : null;
