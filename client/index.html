@@ -4,8 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Greenhouse Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <!-- Served locally so the page works on the hotspot with no internet. -->
+    <script src="/static/vendor/tailwind-3.4.16.js"></script>
+    <script src="/static/vendor/chart-4.4.7.umd.min.js"></script>
     <style>
         body { background-color: #f0fdf4; scroll-behavior: smooth; }
         .card { background: white; border-radius: 1rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
@@ -13,35 +14,98 @@
         .nav-link:hover { color: #f0fdf4; background: #16a34a; border-radius: 0.5rem; }
         .section { display: none; }
         .section.active { display: block; }
+        /* Rendered Markdown (wiki, blog, almanac notes) */
+        .prose h1 { font-size: 1.6rem; font-weight: 700; margin: 1rem 0 .5rem; }
+        .prose h2 { font-size: 1.35rem; font-weight: 700; margin: 1rem 0 .5rem; }
+        .prose h3 { font-size: 1.15rem; font-weight: 600; margin: .8rem 0 .4rem; }
+        .prose p { margin: .6rem 0; line-height: 1.6; }
+        .prose ul { list-style: disc; padding-left: 1.5rem; margin: .5rem 0; }
+        .prose ol { list-style: decimal; padding-left: 1.5rem; margin: .5rem 0; }
+        .prose a { color: #15803d; text-decoration: underline; }
+        .prose a.wikilink { text-decoration-style: dotted; }
+        .prose img { max-width: 100%; height: auto; border-radius: .5rem; margin: .75rem 0; }
+        .prose blockquote { border-left: 4px solid #bbf7d0; padding-left: 1rem; color: #4b5563; }
+        .prose code { background: #f3f4f6; padding: 0 .25rem; border-radius: .25rem; }
+        .prose pre { background: #f3f4f6; padding: .75rem; border-radius: .5rem; overflow-x: auto; }
+        .prose table { border-collapse: collapse; margin: .75rem 0; }
+        .prose th, .prose td { border: 1px solid #e5e7eb; padding: .25rem .5rem; }
+        .avatar-pick { border: 3px solid transparent; border-radius: 9999px; padding: 2px; }
+        .avatar-pick.selected { border-color: #16a34a; }
+            /* Hero: soft lift for the big numbers, and faint dividers that fade at the ends. */
+        .hero-num { text-shadow: 0 2px 10px rgba(0, 0, 0, .28), 0 1px 2px rgba(0, 0, 0, .22); }
+        .hero-rule { height: 2px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent); }
+        .hero-card { border-radius: 1rem; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.18);
+            box-shadow: 0 6px 18px rgba(0,0,0,.18); backdrop-filter: blur(2px); }
+        .hero-split { position: relative; }
+        .hero-split::before { content: ''; position: absolute; left: 0; right: 0; top: -1rem; height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent); }
+        @media (min-width: 768px) {
+            .hero-split::before { top: 0; bottom: 0; left: -1rem; right: auto; width: 2px; height: auto;
+                background: linear-gradient(180deg, transparent, rgba(255,255,255,.8), transparent); }
+        }
     </style>
 </head>
 <body class="font-sans text-gray-900">
-    <nav class="bg-green-600 p-4 text-white flex justify-between items-center shadow-lg sticky top-0 z-50">
-        <h1 class="text-2xl font-bold cursor-pointer" onclick="showSection('home')">🌿 Greenhouse</h1>
-        <div class="space-x-4">
-            <a href="javascript:void(0)" onclick="showSection('home')" class="nav-link px-3 py-1">Home</a>
-            <a href="javascript:void(0)" onclick="showSection('sensors')" class="nav-link px-3 py-1">Sensors</a>
-            <a href="javascript:void(0)" onclick="showSection('wiki')" class="nav-link px-3 py-1">Wiki</a>
-            <a href="javascript:void(0)" onclick="showSection('config')" class="nav-link px-3 py-1">Config</a>
+    <nav class="bg-green-600 px-4 py-3 text-white flex flex-wrap md:flex-nowrap justify-between items-center gap-x-4 gap-y-1 shadow-lg sticky top-0 z-50">
+        <h1 class="order-1 text-2xl font-bold whitespace-nowrap"><a href="#/climate">🌿 Greenhouse</a></h1>
+        <div id="nav-user" class="order-2 md:order-3 ml-auto md:ml-0 flex items-center"></div>
+        <!-- One row on phones: scrolls sideways instead of wrapping into a tall sticky header -->
+        <div class="order-3 md:order-2 md:ml-auto flex gap-1 overflow-x-auto whitespace-nowrap w-full md:w-auto -mx-1 px-1">
+            <a href="#/climate" class="nav-link px-3 py-1">Climate</a>
+            <a href="#/almanac" class="nav-link px-3 py-1">Almanac</a>
+            <a href="#/blog" class="nav-link px-3 py-1">Blog</a>
+            <a href="#/wiki" class="nav-link px-3 py-1">Wiki</a>
+            <a href="#/sensors" class="nav-link px-3 py-1">Sensors</a>
+            <a href="#/config" class="nav-link px-3 py-1">Config</a>
+            <a href="#/people" id="nav-people" class="nav-link px-3 py-1 hidden">People</a>
         </div>
     </nav>
+    <div id="staging-banner" class="hidden bg-amber-300 text-amber-950 text-sm px-4 py-2"></div>
 
     <main class="container mx-auto p-6">
         <!-- Home Section -->
         <section id="home" class="section active">
-            <header class="mb-8 text-center">
-                <h2 class="text-5xl font-bold text-green-800 mb-4">Welcome to your Greenhouse</h2>
-                <p class="text-xl text-gray-600">Your automated growing space is active and monitoring.</p>
-            </header>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div class="card p-8">
-                    <h3 class="text-2xl font-bold mb-4">Quick Stats</h3>
-                    <p class="text-gray-600">All systems nominal. Sensors are reporting steady data.</p>
+            <!-- Red means one thing on this page: something needs attention now. -->
+            <div id="climate-alert" class="hidden mb-4 rounded-2xl px-5 py-3 bg-red-600 text-white font-semibold shadow"></div>
+
+            <div class="rounded-3xl p-6 md:p-8 mb-6 text-white shadow-lg"
+                 style="background: linear-gradient(135deg, #14532d 0%, #166534 45%, #4d7c0f 100%);">
+                <div class="flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm text-green-50/90">
+                    <span id="hero-greeting">Greenhouse</span>
+                    <span id="hero-sun"></span>
                 </div>
-                <div class="card p-8">
-                    <h3 class="text-2xl font-bold mb-4">System Status</h3>
-                    <p class="text-green-600 font-bold">Online & Connected</p>
+                <div id="hero-main" class="mt-5 grid gap-4 md:grid-cols-2"></div>
+                <div class="hero-card mt-4 px-5 py-3">
+                    <p id="hero-compare" class="hidden text-green-50/95 mb-1"></p>
+                    <p id="climate-updated" class="text-xs text-green-50/75">Loading…</p>
                 </div>
+            </div>
+
+            <!-- Barometer: violet = air pressure (orange = temperature, teal = humidity). -->
+            <div id="barometer" class="hidden card p-4 md:p-6 mb-6"></div>
+
+            <div class="card p-4 md:p-6 mb-6">
+                <div class="flex items-center justify-between flex-wrap gap-3 mb-3">
+                    <h3 class="text-lg font-bold">How it's been</h3>
+                    <div id="range-buttons" class="flex gap-1 bg-green-50 rounded-full p-1">
+                        <button data-hours="24"  class="range-btn px-3 py-1 rounded-full text-sm">24 h</button>
+                        <button data-hours="168" class="range-btn px-3 py-1 rounded-full text-sm">7 days</button>
+                        <button data-hours="720" class="range-btn px-3 py-1 rounded-full text-sm">30 days</button>
+                        <button data-hours="2160" class="range-btn px-3 py-1 rounded-full text-sm">Season</button>
+                    </div>
+                </div>
+                <div class="relative" style="height: 300px;"><canvas id="climate-chart"></canvas></div>
+                <p class="text-xs text-gray-400 mt-2">Shaded = night (sunset to sunrise).</p>
+                <p id="climate-empty" class="hidden text-gray-500 text-sm mt-2">No readings stored yet; the sampler stores one per minute.</p>
+            </div>
+
+            <div class="card p-4 md:p-6">
+                <div class="flex items-center justify-between flex-wrap gap-3">
+                    <h3 id="climate-daily-title" class="text-lg font-bold">Last 14 days</h3>
+                    <div id="daily-tabs" class="hidden flex flex-wrap gap-1 bg-green-50 rounded-full p-1"></div>
+                </div>
+                <p id="climate-daily-note" class="text-xs text-gray-400 mt-1 mb-3">Each bar runs from the night's low to the day's high.</p>
+                <div id="climate-daily" class="divide-y"></div>
             </div>
         </section>
 
@@ -50,7 +114,7 @@
             <header class="mb-8 flex items-center justify-between flex-wrap gap-4">
                 <div>
                     <h2 class="text-3xl font-semibold text-green-800">Sensors</h2>
-                    <p class="text-gray-600">Real-time hardware monitoring.</p>
+                    <p class="text-gray-600">Everything plugged into the greenhouse box. New ones show up here by themselves; an admin names them to start logging.</p>
                 </div>
                 <label class="flex items-center space-x-2 text-sm font-medium text-gray-700">
                     <input type="checkbox" id="auto-refresh" class="h-4 w-4 text-green-600" onchange="toggleAutoRefresh()">
@@ -60,22 +124,81 @@
             <div id="sensor-list" class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <!-- Sensors will be loaded here -->
             </div>
-            <div id="details" class="hidden card p-6 mt-8 border-2 border-green-200">
-                <h2 id="details-title" class="text-xl font-bold mb-4">Sensor Details</h2>
-                <div id="details-content"></div>
-                <button onclick="hideDetails()" class="mt-4 bg-green-600 text-white px-4 py-2 rounded">Back to List</button>
+            <div id="details" class="hidden">
+                <button onclick="backToList()" class="mb-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white shadow text-green-800 font-semibold hover:bg-green-100 border border-green-200">
+                    <span aria-hidden="true" class="text-xl leading-none">&larr;</span> All sensors
+                </button>
+                <div class="card p-6 border-2 border-green-200">
+                    <h2 id="details-title" class="text-xl font-bold mb-4">Sensor Details</h2>
+                    <div id="details-edit"></div>
+                    <div id="details-content"></div>
+                    <button onclick="backToList()" class="mt-6 w-full md:w-auto inline-flex justify-center items-center gap-2 bg-green-600 text-white font-semibold px-6 py-3 rounded-lg hover:bg-green-700">
+                        <span aria-hidden="true" class="text-xl leading-none">&larr;</span> Back to all sensors
+                    </button>
+                </div>
             </div>
         </section>
 
         <!-- Wiki Section -->
-        <section id="wiki" class="section">
-            <header class="mb-8">
-                <h2 class="text-3xl font-semibold text-green-800">Garden Wiki</h2>
-                <p class="text-gray-600">Knowledge base for your garden.</p>
+        <section id="almanac" class="section">
+            <header class="mb-4 flex items-center justify-between flex-wrap gap-3">
+                <div>
+                    <h2 class="text-3xl font-semibold text-green-800">Almanac</h2>
+                    <p class="text-gray-600 text-sm">Each day's greenhouse highs &amp; lows, sun, moon, events and journal.</p>
+                </div>
+                <div class="flex items-center gap-1">
+                    <button id="alm-prev" class="px-3 py-2 rounded bg-white shadow hover:bg-green-50" aria-label="Previous month">&lsaquo;</button>
+                    <span id="alm-title" class="px-2 font-semibold min-w-[9rem] text-center"></span>
+                    <button id="alm-next" class="px-3 py-2 rounded bg-white shadow hover:bg-green-50" aria-label="Next month">&rsaquo;</button>
+                    <button id="alm-today" class="ml-2 px-3 py-2 rounded bg-white shadow hover:bg-green-50 text-sm">Today</button>
+                    <button id="alm-add-event" class="staff-only hidden ml-2 px-3 py-2 rounded bg-green-600 text-white text-sm hover:bg-green-700">+ Event</button>
+                </div>
             </header>
-            <div class="card p-8">
-                <p class="text-gray-700">The wiki is currently being populated. <br>Add your growing notes, plant guides, and schedules here.</p>
+            <p id="alm-location-note" class="hidden text-xs text-gray-500 mb-2">Sunrise/sunset need the greenhouse location (GREENPI_LATITUDE / GREENPI_LONGITUDE in /etc/greenpi/greenpi.env).</p>
+            <div class="card p-2 md:p-4 mb-6">
+                <div class="grid grid-cols-7 text-center text-xs font-semibold text-gray-500 mb-1">
+                    <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+                </div>
+                <div id="alm-grid" class="grid grid-cols-7 gap-1"></div>
             </div>
+            <div id="alm-day" class="card p-4 md:p-6 hidden"></div>
+        </section>
+
+        <section id="blog" class="section">
+            <header class="mb-4 flex items-center justify-between flex-wrap gap-3">
+                <div>
+                    <h2 class="text-3xl font-semibold text-green-800">Greenhouse journal</h2>
+                    <p class="text-gray-600 text-sm">Notes and photos from the greenhouse.</p>
+                </div>
+                <div class="flex gap-2">
+                    <input id="blog-search" type="search" placeholder="Search posts" class="border border-gray-300 rounded-md p-2 text-sm">
+                    <button id="blog-new" class="staff-only hidden px-4 py-2 rounded bg-green-600 text-white text-sm hover:bg-green-700">+ New post</button>
+                </div>
+            </header>
+            <div id="blog-view"></div>
+        </section>
+
+        <section id="people" class="section">
+            <header class="mb-4">
+                <h2 class="text-3xl font-semibold text-green-800">People</h2>
+                <p class="text-gray-600 text-sm">Everyone can read the site. <b>Gardeners</b> can write the journal, wiki and almanac and add photos;
+                    <b>admins</b> can also change network and sensor settings and manage people.</p>
+            </header>
+            <div id="people-view"></div>
+        </section>
+
+        <section id="wiki" class="section">
+            <header class="mb-4 flex items-center justify-between flex-wrap gap-3">
+                <div>
+                    <h2 class="text-3xl font-semibold text-green-800">Greenhouse wiki</h2>
+                    <p class="text-gray-600 text-sm">Reference pages: plants, beds, equipment, how-tos. Link pages with <code>[[Page name]]</code>.</p>
+                </div>
+                <div class="flex gap-2">
+                    <input id="wiki-search" type="search" placeholder="Search pages" class="border border-gray-300 rounded-md p-2 text-sm">
+                    <button id="wiki-new" class="staff-only hidden px-4 py-2 rounded bg-green-600 text-white text-sm hover:bg-green-700">+ New page</button>
+                </div>
+            </header>
+            <div id="wiki-view"></div>
         </section>
 
         <!-- Config Section -->
@@ -84,7 +207,11 @@
                 <h2 class="text-3xl font-semibold text-green-800">Configuration</h2>
                 <p class="text-gray-600">Manage network and hardware settings.</p>
             </header>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div id="config-login" class="hidden card p-6 mb-6 border-2 border-yellow-200">
+                <p class="text-gray-700">Network settings are for admins.
+                    <button type="button" onclick="openLogin()" class="text-green-700 font-semibold underline">Log in</button> with an admin account to change them.</p>
+            </div>
+            <div id="config-panels" class="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 <!-- AP Mode Panel -->
                 <div class="card p-6">
                     <h3 class="text-xl font-bold mb-4 border-b pb-2">AP Mode Configuration</h3>
@@ -93,6 +220,10 @@
                             <div>
                                 <label class="block text-sm font-medium text-gray-700">SSID</label>
                                 <input type="text" id="config-ssid" name="ssid" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Hotspot password</label>
+                                <input type="password" id="config-ap-password" name="wifi_password" placeholder="(unchanged)" autocomplete="new-password" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700">DNS Entry</label>
@@ -131,17 +262,109 @@
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700">WiFi Client Password</label>
-                            <input type="text" id="config-wifi-client-password" name="wifi_client_password" placeholder="Remote Network Password" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                            <input type="password" id="config-wifi-client-password" name="wifi_client_password" placeholder="Remote Network Password" autocomplete="new-password" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
                         </div>
                         <button type="button" onclick="saveConfig('client')" class="bg-green-600 text-white px-6 py-2 rounded hover:bg-green-700 transition w-full">Save Client Configuration</button>
                     </form>
+                </div>
+
+                <!-- Wi-Fi survey: what the client radio can hear from where the box is mounted -->
+                <div class="card p-6 lg:col-span-2">
+                    <div class="flex items-center justify-between flex-wrap gap-3 border-b pb-2 mb-4">
+                        <h3 class="text-xl font-bold">Wi-Fi survey</h3>
+                        <button id="survey-btn" type="button" onclick="runSurvey()" class="bg-green-600 text-white px-5 py-2 rounded hover:bg-green-700 transition disabled:opacity-50">Scan now</button>
+                    </div>
+                    <p class="text-sm text-gray-600 mb-3">Lists every network the greenhouse's Wi-Fi client radio can hear from where the box is mounted, strongest first. Tap <b>Use</b> to put a network into the client form above.</p>
+                    <p id="survey-status" class="text-sm text-gray-500 mb-2"></p>
+                    <div class="overflow-x-auto"><table class="w-full text-sm">
+                        <thead><tr class="text-left text-gray-500 border-b">
+                            <th class="py-2 pr-3">Network</th><th class="pr-3" style="min-width:9rem">Signal</th>
+                            <th class="pr-3">Ch</th><th class="pr-3">Security</th><th class="pr-3">Verdict</th><th></th>
+                        </tr></thead>
+                        <tbody id="survey-results"><tr><td colspan="6" class="py-2 text-gray-400">No scan yet.</td></tr></tbody>
+                    </table></div>
+                    <p class="text-xs text-gray-500 mt-3">
+                        Signal guide: better than −67 dBm good · −67 to −75 usable · −75 to −85 needs a better antenna · below −85 needs an outdoor Wi-Fi bridge.
+                        dBm values are approximate (from NetworkManager's signal %). This radio is 2.4 GHz only.
+                    </p>
                 </div>
             </div>
         </section>
     </main>
 
+    <!-- Shared editor overlay for blog posts, wiki pages and almanac events -->
+    <div id="login-dlg" class="hidden fixed inset-0 z-[70] bg-black/40 overflow-y-auto">
+        <form id="login-form" class="bg-white max-w-sm mx-auto mt-16 md:mt-24 rounded-xl shadow-xl p-6 space-y-3">
+            <h3 class="text-xl font-bold text-green-800">🌿 Log in</h3>
+            <input id="login-user" type="text" autocomplete="username" autocapitalize="none" placeholder="Login name" class="w-full border border-gray-300 rounded-md p-2">
+            <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" class="w-full border border-gray-300 rounded-md p-2">
+            <p id="login-msg" class="text-sm text-red-700 min-h-[1.25rem]"></p>
+            <div class="flex justify-end gap-2">
+                <button type="button" id="login-cancel" class="px-4 py-2 rounded border border-gray-300 hover:bg-gray-50">Cancel</button>
+                <button type="submit" class="px-5 py-2 rounded bg-green-600 text-white font-semibold hover:bg-green-700">Log in</button>
+            </div>
+            <p class="text-xs text-gray-500">No account? Ask the greenhouse admin to add you.</p>
+        </form>
+    </div>
+
+    <div id="account-dlg" class="hidden fixed inset-0 z-[70] bg-black/40 overflow-y-auto">
+        <form id="account-form" class="bg-white max-w-lg mx-auto my-4 md:my-12 rounded-xl shadow-xl p-5 md:p-6 space-y-4">
+            <h3 id="acct-heading" class="text-xl font-bold text-green-800">You</h3>
+            <p id="acct-welcome" class="hidden text-sm text-gray-700 bg-green-50 border border-green-200 rounded p-3">
+                Welcome! Pick an avatar, check your name, and choose your own password to replace the temporary one.</p>
+            <div>
+                <div class="text-sm font-semibold mb-2">Avatar</div>
+                <div id="acct-avatars" class="grid grid-cols-4 sm:grid-cols-8 gap-2"></div>
+            </div>
+            <label class="block text-sm font-semibold">Your name (shown on posts)
+                <input id="acct-name" type="text" maxlength="60" class="mt-1 w-full border border-gray-300 rounded-md p-2 font-normal"></label>
+            <fieldset class="border rounded-md p-3 space-y-2">
+                <legend id="acct-pw-legend" class="text-sm font-semibold px-1">Change password (optional)</legend>
+                <input id="acct-cur" type="password" autocomplete="current-password" placeholder="Current password" class="w-full border border-gray-300 rounded-md p-2">
+                <input id="acct-new" type="password" autocomplete="new-password" placeholder="New password (at least 8 characters)" class="w-full border border-gray-300 rounded-md p-2">
+                <input id="acct-new2" type="password" autocomplete="new-password" placeholder="New password again" class="w-full border border-gray-300 rounded-md p-2">
+            </fieldset>
+            <p id="acct-msg" class="text-sm text-red-700 min-h-[1.25rem]"></p>
+            <div class="flex flex-wrap justify-between gap-2">
+                <button type="button" id="acct-logout" class="px-4 py-2 rounded border border-gray-300 hover:bg-gray-50">Log out</button>
+                <div class="flex gap-2 ml-auto">
+                    <button type="button" id="acct-cancel" class="px-4 py-2 rounded border border-gray-300 hover:bg-gray-50">Close</button>
+                    <button type="submit" class="px-5 py-2 rounded bg-green-600 text-white font-semibold hover:bg-green-700">Save</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div id="editor" class="hidden fixed inset-0 z-[60] bg-black/40 overflow-y-auto">
+        <div class="bg-white max-w-3xl mx-auto my-4 md:my-10 rounded-xl shadow-xl p-4 md:p-6">
+            <h3 id="ed-heading" class="text-xl font-bold mb-4">Edit</h3>
+            <div class="space-y-3">
+                <input id="ed-title" type="text" placeholder="Title" class="w-full border border-gray-300 rounded-md p-2 text-lg">
+                <div id="ed-meta" class="flex flex-wrap gap-3 items-center text-sm"></div>
+                <div class="flex flex-wrap gap-2 items-center">
+                    <label id="ed-photo-label" class="cursor-pointer px-3 py-1 rounded border border-green-600 text-green-700 hover:bg-green-50 text-sm">
+                        📷 Add photo<input id="ed-photo" type="file" accept="image/*" class="hidden">
+                    </label>
+                    <button id="ed-preview-btn" type="button" class="px-3 py-1 rounded border border-gray-400 text-gray-700 hover:bg-gray-50 text-sm">Preview</button>
+                    <span id="ed-status" class="text-xs text-gray-500"></span>
+                </div>
+                <textarea id="ed-body" rows="14" placeholder="Write in Markdown. Link wiki pages with [[Page name]]." class="w-full border border-gray-300 rounded-md p-2 font-mono text-sm"></textarea>
+                <div id="ed-preview" class="hidden prose border rounded-md p-3 bg-gray-50"></div>
+            </div>
+            <div class="flex flex-wrap justify-between gap-2 mt-4">
+                <button id="ed-delete" type="button" class="hidden px-4 py-2 rounded text-red-700 border border-red-300 hover:bg-red-50">Delete</button>
+                <div class="flex gap-2 ml-auto">
+                    <button id="ed-cancel" type="button" class="px-4 py-2 rounded border border-gray-300 hover:bg-gray-50">Cancel</button>
+                    <button id="ed-save" type="button" class="px-5 py-2 rounded bg-green-600 text-white font-semibold hover:bg-green-700">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         function showSection(sectionId) {
+            // Switching tabs while a sensor is open closes it (back to the list next time).
+            if (selectedSensor) hideDetails();
             document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
             const target = document.getElementById(sectionId);
             if (target) {
@@ -177,25 +400,47 @@
             document.getElementById('details').classList.add('hidden');
             selectedSensor = null;
             if (historyChart) { historyChart.destroy(); historyChart = null; }
+            if (location.hash.startsWith('#sensor-')) history.replaceState(null, '', '#/sensors');
+        }
+
+        // Who is looking (admins can add / rename sensors). Cached for a minute.
+        let viewer = null, viewerAt = 0;
+        async function getViewer() {
+            if (viewer && Date.now() - viewerAt < 60000) return viewer;
+            try { viewer = await (await fetch('/api/me/')).json(); } catch (e) { viewer = {}; }
+            viewerAt = Date.now();
+            return viewer;
+        }
+        const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const isNewSensor = s => String(s.id).startsWith('discovered_');
+        function everyText(sec) {
+            if (!sec) return '';
+            if (sec < 60) return `every ${sec} s`;
+            if (sec < 3600) return `every ${Math.round(sec / 60)} min`;
+            return `every ${Math.round(sec / 3600)} h`;
         }
 
         async function loadSensors() {
             try {
-                const response = await fetch('/api/sensors/');
+                const [response, me] = await Promise.all([fetch('/api/sensors/'), getViewer()]);
                 const data = await response.json();
                 const sensors = data.sensors || [];
                 const container = document.getElementById('sensor-list');
                 container.innerHTML = '';
                 sensors.forEach(sensor => {
+                    const fresh = isNewSensor(sensor);
                     const card = document.createElement('div');
-                    card.className = 'card p-6 hover:bg-green-50 cursor-pointer transition';
+                    card.className = 'card p-6 hover:bg-green-50 cursor-pointer transition' + (fresh ? ' border-2 border-dashed border-amber-300' : '');
+                    const badge = sensor.status === 'accepted'
+                        ? `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600">Paused · not logging${me.is_staff ? ' (Save it to resume)' : ''}</span>`
+                        : fresh
+                        ? `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">New · ${me.is_staff ? 'tap to set up' : 'an admin can add it'}</span>`
+                        : `<span class="inline-block mt-3 px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Logging ${everyText(sensor.sample_interval_seconds)}</span>`;
                     card.innerHTML = `
-                        <h3 class="text-lg font-bold">${sensor.name || sensor.address}</h3>
-                        <p class="text-sm text-gray-500">${sensor.type}</p>
-                        <p class="mt-2">${sensor.description || ''}</p>
-                        <span class="inline-block mt-2 px-2 py-1 text-xs font-semibold rounded ${sensor.status === 'configured' ? 'bg-green-200 text-green-800' : 'bg-yellow-200 text-yellow-800'}">
-                            ${sensor.status}
-                        </span>
+                        <h3 class="text-lg font-bold">${escHtml(sensor.name || sensor.address)}</h3>
+                        <p class="text-sm text-gray-500">I2C ${escHtml(sensor.address)}</p>
+                        ${sensor.description ? `<p class="mt-2">${escHtml(sensor.description)}</p>` : ''}
+                        ${badge}
                     `;
                     card.onclick = () => showDetails(sensor);
                     container.appendChild(card);
@@ -203,6 +448,105 @@
             } catch (e) {
                 console.error("Failed to load sensors", e);
             }
+        }
+
+        // Set-up / edit panel (admins). Lives outside #details-content so the
+        // 2 s auto-refresh of readings never wipes what you're typing.
+        async function renderSensorEdit(sensor, flash) {
+            const box = document.getElementById('details-edit');
+            const me = await getViewer();
+            const fresh = isNewSensor(sensor);
+            if (!me.is_staff) {
+                box.innerHTML = fresh
+                    ? `<p class="mb-4 p-3 rounded-lg bg-amber-50 text-amber-900 text-sm">This sensor was just found on the box. An admin can log in and add it to start logging.</p>`
+                    : '';
+                return;
+            }
+            const climate = !(sensor.metadata && sensor.metadata.climate === false);
+            const interval = sensor.sample_interval_seconds || 60;
+            const opts = [[60, 'every minute'], [300, 'every 5 minutes'], [900, 'every 15 minutes'], [3600, 'every hour']];
+            if (!opts.some(o => o[0] === interval)) opts.unshift([interval, everyText(interval)]);
+            box.innerHTML = `
+                <details ${fresh || flash ? 'open' : ''} class="mb-6 rounded-xl border border-green-200 bg-green-50/60">
+                    <summary class="cursor-pointer select-none px-4 py-3 font-semibold text-green-900">
+                        ${fresh ? '➕ Add this sensor' : '✏️ Edit name, place & logging'}</summary>
+                    <form id="sensor-form" class="px-4 pb-4 grid gap-3 md:grid-cols-2">
+                        <label class="text-sm">Name <span class="text-gray-500">(shown on the climate page, keep it short)</span>
+                            <input id="sf-name" required maxlength="60" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+                                   placeholder="e.g. Inside, Outside, Tomato bed" value="${fresh ? '' : escHtml(sensor.name)}"></label>
+                        <label class="text-sm">Where it is / notes
+                            <input id="sf-desc" maxlength="200" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+                                   placeholder="e.g. north wall, shaded, 1 m up" value="${escHtml(sensor.description || '')}"></label>
+                        <label class="text-sm">Save a reading
+                            <select id="sf-interval" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 bg-white">
+                                ${opts.map(([v, t]) => `<option value="${v}" ${v === interval ? 'selected' : ''}>${t}</option>`).join('')}
+                            </select></label>
+                        <label class="text-sm flex items-center gap-2 md:mt-6">
+                            <input id="sf-climate" type="checkbox" class="h-4 w-4" ${climate ? 'checked' : ''}>
+                            Show on the climate page (if it measures temperature or humidity)</label>
+                        <div class="md:col-span-2 flex items-center gap-3">
+                            <button class="px-4 py-2 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700">${fresh ? 'Add sensor' : 'Save'}</button>
+                            <span id="sf-msg" class="text-sm"></span>
+                        </div>
+                    </form>
+                    ${fresh ? '' : `<div class="mx-4 mb-4 pt-3 border-t border-green-200 flex flex-wrap items-center gap-3 text-sm">
+                        <button id="sf-pause" type="button" class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50">
+                            ${sensor.status === 'accepted' ? '▶️ Resume logging' : '⏸ Pause logging'}</button>
+                        <span class="text-gray-500">${sensor.status === 'accepted' ? 'Paused: not reading this sensor; history kept.' : 'Pause stops readings but keeps the name and history.'}</span>
+                        <button id="sf-remove" type="button" class="ml-auto px-3 py-1.5 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-50">🗑 Remove…</button>
+                    </div>`}
+                </details>`;
+            if (flash) { const m = document.getElementById('sf-msg'); m.className = 'text-sm text-green-700'; m.textContent = flash; }
+            const sensorAction = async (body) => {
+                const r = await fetch(`/api/sensors/${sensor.id}/action/`, { method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() }, body: JSON.stringify(body) });
+                let out = {}; try { out = await r.json(); } catch (e) {}
+                if (!r.ok) { const m = document.getElementById('sf-msg'); m.className = 'text-sm text-red-700'; m.textContent = out.message || out.error || 'Not done.'; }
+                return r.ok;
+            };
+            const pauseBtn = document.getElementById('sf-pause');
+            if (pauseBtn) pauseBtn.addEventListener('click', async () => {
+                const resume = sensor.status === 'accepted';
+                if (await sensorAction({ action: resume ? 'resume' : 'pause' })) {
+                    selectedSensor = { ...sensor, status: resume ? 'configured' : 'accepted' };
+                    renderSensorEdit(selectedSensor, resume ? 'Logging again ✓' : 'Paused ✓ (history kept)');
+                    loadSensors();
+                }
+            });
+            const removeBtn = document.getElementById('sf-remove');
+            if (removeBtn) removeBtn.addEventListener('click', async () => {
+                const n = (sensor.reading_count || 0).toLocaleString();
+                if (!confirm(`Remove "${sensor.name}" and delete its ${n} stored readings?\n\nThis can't be undone (the nightly backup on the USB stick still has them). ` +
+                             `If the board is still plugged in it will show up again as a new sensor.\n\nTip: "Pause logging" keeps the history instead.`)) return;
+                if (await sensorAction({ action: 'remove', confirm: true })) { backToList(); loadSensors(); }
+            });
+            document.getElementById('sensor-form').addEventListener('submit', async ev => {
+                ev.preventDefault();
+                const msg = document.getElementById('sf-msg');
+                msg.className = 'text-sm text-gray-600'; msg.textContent = 'Saving…';
+                const body = {
+                    id: sensor.id, address: sensor.address, type: sensor.type,
+                    name: document.getElementById('sf-name').value,
+                    description: document.getElementById('sf-desc').value,
+                    sample_interval_seconds: Number(document.getElementById('sf-interval').value),
+                    show_on_climate: document.getElementById('sf-climate').checked,
+                };
+                let r, out = {};
+                try {
+                    r = await fetch('/api/sensors/configure/', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() }, body: JSON.stringify(body) });
+                    out = await r.json();
+                } catch (e) { out = { message: 'Could not reach the greenhouse box.' }; }
+                if (!r || !r.ok) { msg.className = 'text-sm text-red-700'; msg.textContent = out.message || out.error || 'Not saved.'; return; }
+                msg.className = 'text-sm text-green-700'; msg.textContent = 'Saved ✓';
+                const updated = { ...sensor, ...body, id: out.id || sensor.id, status: 'configured',
+                                  metadata: { ...(sensor.metadata || {}), ...(body.show_on_climate ? {} : { climate: false }) } };
+                if (body.show_on_climate && updated.metadata) delete updated.metadata.climate;
+                selectedSensor = updated;
+                document.getElementById('details-title').innerText = updated.name;
+                if (String(updated.id) !== String(sensor.id)) history.replaceState({ sensor: updated.id }, '', `#sensor-${updated.id}`);
+                renderSensorEdit(updated, 'Saved ✓ — it will start logging within a minute.');
+                loadSensors();
+            });
         }
 
         // Maps raw reading keys to a friendly label and unit. Unknown keys fall
@@ -218,6 +562,9 @@
             uva_raw:       { label: 'UVA (raw)',         unit: 'counts' },
             uvb_raw:       { label: 'UVB (raw)',         unit: 'counts' },
             uvc_raw:       { label: 'UVC (raw)',         unit: 'counts' },
+            pressure_hpa:  { label: 'Air pressure',      unit: 'hPa' },
+            capacitance_pf:{ label: 'Soil capacitance',  unit: 'pF' },
+            raw_count:     { label: 'Soil raw count',    unit: '' },
         };
 
         function formatReading(key, value) {
@@ -315,29 +662,514 @@
             }
         }
 
+        // Back to the sensor list. Opening a sensor pushes a history entry, so the
+        // phone/browser Back button also returns here instead of leaving the page.
+        function backToList() {
+            if (history.state && history.state.sensor !== undefined) {
+                history.back();  // popstate handler hides the details
+            } else {
+                hideDetails();
+            }
+        }
+        window.addEventListener('popstate', () => { if (selectedSensor) hideDetails(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedSensor) backToList(); });
+
         function showDetails(sensor) {
+            if (!selectedSensor) history.pushState({ sensor: sensor.id }, '', `#sensor-${sensor.id}`);
+            window.scrollTo(0, 0);
             selectedSensor = sensor;
             document.getElementById('sensor-list').classList.add('hidden');
             document.getElementById('details').classList.remove('hidden');
-            document.getElementById('details-title').innerText = sensor.name || sensor.address;
+            document.getElementById('details-title').innerText = isNewSensor(sensor) ? `New sensor at ${sensor.address}` : (sensor.name || sensor.address);
+            document.getElementById('details-edit').innerHTML = '';
+            renderSensorEdit(sensor);
             loadReadings(sensor);
+        }
+
+        // ---------------------------------------------------------------
+        // Climate dashboard
+        // ---------------------------------------------------------------
+        // Colour rules for this page (keep them, they're the point):
+        //   orange = temperature, teal = humidity (numbers' icons, bars, chart, axes)
+        //   green  = "all good" status          red = needs attention now (alerts only)
+        //   everything else neutral. Highs/lows are arrows, never colours.
+        // A second/third sensor (e.g. Outside) = another shade + dashed line.
+        let climateHours = 24;
+        let climateChart = null;
+        const TEMP = '#ea580c', RH = '#0d9488';
+        const TEMP_SHADES = [TEMP, '#c2410c', '#fb923c', '#9a3412'];
+        const RH_SHADES = [RH, '#0f766e', '#2dd4bf', '#134e4a'];
+        const shade = (list, i) => list[i % list.length];
+        const sensorDash = i => (i === 0 ? [] : [[6, 4], [2, 3], [10, 3, 2, 3]][(i - 1) % 3]);
+        const STALE_MS = 15 * 60 * 1000;
+
+        function fmtAgo(iso) {
+            const s = Math.round((Date.now() - new Date(iso)) / 1000);
+            if (s < 90) return `${s} s ago`;
+            if (s < 5400) return `${Math.round(s / 60)} min ago`;
+            return new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+        }
+        const localISODate = (d = new Date()) => d.toLocaleDateString('en-CA');
+        const clock = hm => { const [h, m] = hm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+
+        // Plain-language status for plants. Only frost / overheating are alerts (red).
+        function tempStatus(f) {
+            if (f < 32) return { text: '❄️ Frost risk', alert: true };
+            if (f < 40) return { text: '🥶 Cold' };
+            if (f <= 85) return { text: '🌿 Happy', good: true };
+            if (f <= 95) return { text: '☀️ Warm – open a vent?' };
+            return { text: '🔥 Too hot', alert: true };
+        }
+        function rhNote(h) {
+            if (h >= 90) return 'very damp, watch for mould';
+            if (h < 20) return 'very dry';
+            return '';
+        }
+        function pill(st) {
+            const cls = st.alert ? 'bg-red-600 text-white' : st.good ? 'bg-white text-green-800' : 'bg-white/20 text-white';
+            return `<span class="inline-block rounded-full px-3 py-1 text-sm font-semibold ${cls}">${st.text}</span>`;
+        }
+        // A min..max bar on a lo..hi scale, with an optional dot for "now".
+        function rangeBar(min, max, lo, hi, color, now, track = 'rgba(255,255,255,.25)') {
+            const pct = v => Math.max(0, Math.min(100, (v - lo) / ((hi - lo) || 1) * 100));
+            const dot = now == null ? '' :
+                `<span class="absolute top-1/2 w-3.5 h-3.5 -mt-[7px] -ml-[7px] rounded-full bg-white border-2" style="left:${pct(now)}%; border-color:${color}"></span>`;
+            return `<div class="relative h-2 rounded-full" style="background:${track}">
+                <span class="absolute h-2 rounded-full" style="left:${pct(min)}%; width:${Math.max(2, pct(max) - pct(min))}%; background:${color}"></span>${dot}</div>`;
+        }
+
+        function heroCard(s, i, main) {
+            const v = (s.latest && s.latest.values) || {};
+            const today = s.daily.find(d => d.date === localISODate()) || {};
+            const t = today.temperature_f, h = today.humidity_pct;
+            const temp = v.temperature_f, hum = v.humidity_pct;
+            const big = i === 0;
+            let out = `<div class="hero-card p-5">
+                <div class="flex items-center gap-3 flex-wrap">
+                    <h3 class="${big ? 'text-xl' : 'text-lg'} font-semibold">${escHtml(s.name)}</h3>
+                    ${temp != null && big ? pill(tempStatus(temp)) : ''}
+                </div>`;
+            if (temp != null) {
+                out += `<div class="mt-2 flex items-baseline gap-2">
+                    <span style="color:#fdba74">🌡️</span>
+                    <span class="hero-num ${big ? 'text-6xl md:text-7xl' : 'text-5xl'} font-bold tracking-tight">${temp.toFixed(1)}°</span>
+                    <span class="text-green-50/80">F</span></div>`;
+                if (t) out += `<div class="mt-3 max-w-sm">
+                    <div class="flex justify-between text-xs text-green-50/85 mb-1"><span>today ↓ ${t.min}°</span><span>↑ ${t.max}°</span></div>
+                    ${rangeBar(t.min, t.max, Math.min(t.min, temp), Math.max(t.max, temp), '#fb923c', temp)}</div>`;
+            }
+            if (hum != null) {
+                const note = rhNote(hum);
+                out += `<div class="mt-4 flex items-center gap-2 text-green-50">
+                    <span style="color:#5eead4">💧</span><span class="hero-num text-2xl font-semibold">${hum.toFixed(0)}%</span>
+                    <span class="text-sm text-green-50/80">humidity${h ? ` · today ${h.min.toFixed(0)}–${h.max.toFixed(0)}%` : ''}${note ? ` · ${note}` : ''}</span></div>`;
+            }
+            return out + '</div>';
+        }
+
+        async function loadSun() {
+            try {
+                const d = await (await fetch(`/api/almanac/day/${localISODate()}/`)).json();
+                return d.location_set ? { ...d.sun, moon: d.moon } : null;
+            } catch (e) { return null; }
+        }
+
+        // Chart.js plugin: grey bands from sunset to sunrise (using today's times
+        // for every day shown, close enough for a month either side).
+        const nightShade = {
+            id: 'nightShade',
+            beforeDatasetsDraw(chart, args, opts) {
+                if (!opts.sun) return;
+                const { ctx, chartArea: a, scales: { x } } = chart;
+                const [rh, rm] = opts.sun.sunrise.split(':').map(Number);
+                const [sh, sm] = opts.sun.sunset.split(':').map(Number);
+                ctx.save();
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+                const d = new Date(x.min); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 1);
+                while (d.getTime() < x.max) {
+                    const dusk = new Date(d.getFullYear(), d.getMonth(), d.getDate(), sh, sm).getTime();
+                    const dawn = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, rh, rm).getTime();
+                    const l = Math.max(a.left, x.getPixelForValue(dusk)), r = Math.min(a.right, x.getPixelForValue(dawn));
+                    if (r > l) ctx.fillRect(l, a.top, r - l, a.bottom - a.top);
+                    d.setDate(d.getDate() + 1);
+                }
+                ctx.restore();
+            },
+        };
+
+        // ---- Barometer -------------------------------------------------------
+        let dataElevation = null;
+        const RANGE_NAMES = { 24: 'Last 24 h', 168: 'Last 7 days', 720: 'Last 30 days', 2160: 'This season' };
+        // Classic aneroid dial marks (sea-level hPa; 28.5 .. 30.5 inHg).
+        const BARO_MIN = 950, BARO_MAX = 1050;
+        const BARO_BANDS = [
+            { to: 973,  word: 'Stormy' },
+            { to: 990,  word: 'Rainy' },
+            { to: 1008, word: 'Changeable' },
+            { to: 1025, word: 'Fair' },
+            { to: 9999, word: 'Very dry' },
+        ];
+        const BARO_LABELS = [[961, 'Stormy', '⛈️'], [982, 'Rain', '🌧️'], [999, 'Change', '⛅'], [1016, 'Fair', '🌤️'], [1037, 'Very dry', '☀️']];
+        function baroTrend(d) {   // WMO 3-hour pressure tendency, in plain words
+            if (d == null) return null;
+            const a = Math.abs(d);
+            const how = a < 1 ? 'Steady' : (d > 0 ? 'Rising' : 'Falling') + (a < 3.5 ? ' slowly' : a > 6 ? ' fast' : '');
+            const arrow = a < 1 ? '→' : d > 0 ? (a > 6 ? '⇈' : '↗') : (a > 6 ? '⇊' : '↘');
+            const say = a < 1 ? 'Little change in the weather.'
+                : d > 0 ? (a > 6 ? 'Clearing fast, often with strong wind.' : a >= 3.5 ? 'Improving: clearing and drier.' : 'Settling down.')
+                : (a > 6 ? 'Storm likely within hours: close vents, check the door.'
+                   : a >= 3.5 ? 'Weather getting worse: clouds, wind or snow coming.' : 'Clouds may be moving in.');
+            return { how, arrow, say };
+        }
+        // Hand-drawn barometer icons (emoji turn to mush at small sizes).
+        // Drawn around 0,0, about +-12 wide; white cloud, yellow sun/bolt, light-blue rain.
+        const BARO_SVG = (() => {
+            const cloud = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" fill="#fff">
+                <circle cx="-5" cy="1" r="5"/><circle cx="1" cy="-2.5" r="6.5"/><circle cx="6" cy="1.5" r="4.5"/>
+                <rect x="-10" y="1" width="20" height="5.5" rx="2.75"/></g>`;
+            const sun = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" stroke="#fde047" stroke-width="2.2" stroke-linecap="round">
+                <circle r="5.5" fill="#fde047" stroke="none"/>
+                ${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
+                    return `<line x1="${(8 * c).toFixed(1)}" y1="${(8 * s).toFixed(1)}" x2="${(11 * c).toFixed(1)}" y2="${(11 * s).toFixed(1)}"/>`; }).join('')}</g>`;
+            return {
+                'Stormy': cloud(0, -4, 1) + '<polygon points="1,3 -4,10 -0.5,10 -2.5,15 5,7 1.5,7 3.5,3" fill="#fde047"/>',
+                'Rain': cloud(0, -4, 1) + '<g stroke="#eff6ff" stroke-width="2.6" stroke-linecap="round"><line x1="-5" y1="6" x2="-6.5" y2="11"/><line x1="0.5" y1="6" x2="-1" y2="11"/><line x1="6" y1="6" x2="4.5" y2="11"/></g>',
+                'Change': sun(-5, -4, 0.75) + cloud(2, 3, 0.95),
+                'Fair': sun(-2, -2, 0.95) + cloud(6, 7, 0.55),
+                'Very dry': sun(0, 0, 1.05),
+            };
+        })();
+        function baroBadge(name, size) {   // standalone icon on a violet disc
+            return `<svg viewBox="-16 -16 32 32" width="${size}" height="${size}" class="inline-block align-middle" aria-hidden="true">
+                <circle r="16" fill="#6d28d9"/><g transform="scale(0.95)">${BARO_SVG[name]}</g></svg>`;
+        }
+        function renderBarometer(b, sensors) {
+            const box = document.getElementById('barometer');
+            if (!b) { box.classList.add('hidden'); return; }
+            box.classList.remove('hidden');
+            const sl = b.sea_level_hpa, tr = baroTrend(b.trend_3h_hpa);
+            const inHg = v => (v * 0.02953).toFixed(2);
+            const cx = 165, cy = 170, r = 92;
+            const ang = v => Math.PI * (1 - (Math.min(BARO_MAX, Math.max(BARO_MIN, v)) - BARO_MIN) / (BARO_MAX - BARO_MIN));
+            const pt = (v, rr) => [cx + rr * Math.cos(ang(v)), cy - rr * Math.sin(ang(v))].map(n => n.toFixed(1));
+            const arc = (v1, v2, rr) => { const [x1, y1] = pt(v1, rr), [x2, y2] = pt(v2, rr); return `M${x1} ${y1} A${rr} ${rr} 0 0 1 ${x2} ${y2}`; };
+            const shades = ['#ddd6fe', '#e6e0fe', '#ede9fe', '#f3effe', '#f8f6ff'];
+            let lo = BARO_MIN;
+            const bands = BARO_BANDS.map((bd, i) => { const p = arc(lo, Math.min(bd.to, BARO_MAX), r); lo = bd.to; return `<path d="${p}" stroke="${shades[i]}" stroke-width="22" fill="none"/>`; }).join('');
+            const ticks = [];
+            for (let v = BARO_MIN; v <= BARO_MAX; v += 10) { const [x1, y1] = pt(v, r + 12), [x2, y2] = pt(v, r + (v % 50 ? 16 : 20)); ticks.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#a78bfa" stroke-width="1.5"/>`); }
+            const here = sl == null ? null : BARO_LABELS[BARO_BANDS.findIndex(bd => sl < bd.to)];
+            const labels = BARO_LABELS.map(([v, t, icon]) => {
+                const [x, y] = pt(v, r), [ix, iy] = pt(v, r + 44), on = here && here[1] === t;
+                return `<text x="${x}" y="${y}" dy="3.5" text-anchor="middle" font-size="11" font-weight="700" fill="#5b21b6">${t}</text>
+                    <circle cx="${ix}" cy="${iy}" r="${on ? 24 : 19}" fill="${on ? '#6d28d9' : '#a78bfa'}" stroke="${on ? '#4c1d95' : '#8b5cf6'}" stroke-width="${on ? 2.5 : 1}"/>
+                    <g transform="translate(${ix} ${iy}) scale(${on ? 1.4 : 1.1})">${BARO_SVG[t]}</g>`;
+            }).join('');
+            const needle = v => { const [x, y] = pt(v, r - 16); return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"`; };
+            const was = sl != null && b.trend_3h_hpa != null ? sl - b.trend_3h_hpa * (sl / b.station_hpa) : null;
+            const dial = sl == null ? '' : `<svg viewBox="0 0 330 180" class="w-full max-w-md mx-auto" role="img" aria-label="Barometer ${Math.round(sl)} hPa">
+                ${bands}${ticks.join('')}${labels}
+                ${was != null ? `${needle(was)} stroke="#9ca3af" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round"/>` : ''}
+                ${needle(sl)} stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+                <circle cx="${cx}" cy="${cy}" r="6" fill="#6d28d9"/></svg>`;
+            const band = sl == null ? null : BARO_BANDS.find(bd => sl < bd.to);
+            // Mini line of pressure over the chart's time range (same sensor).
+            const src = sensors.find(s => s.name === b.sensor);
+            const pts = src ? src.series.filter(p => typeof p.pressure_hpa === 'number') : [];
+            let spark = '';
+            if (pts.length > 2) {
+                const k = sl != null ? sl / b.station_hpa : 1;
+                const ys = pts.map(p => p.pressure_hpa * k), t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+                const mn = Math.min(...ys), mx = Math.max(...ys), span = Math.max(mx - mn, 2);
+                const poly = pts.map((p, i) => `${((p.t - t0) / Math.max(t1 - t0, 1) * 300).toFixed(1)},${(44 - (ys[i] - mn) / span * 40).toFixed(1)}`).join(' ');
+                spark = `<div class="mt-4"><div class="flex justify-between text-xs text-gray-400"><span>${RANGE_NAMES[climateHours] || ''}</span><span>${Math.round(mn)}–${Math.round(mx)} hPa</span></div>
+                    <svg viewBox="0 0 300 48" preserveAspectRatio="none" class="w-full h-12"><polyline points="${poly}" fill="none" stroke="#7c3aed" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`;
+            }
+            box.innerHTML = `<div class="grid gap-6 md:grid-cols-2 items-center">
+                <div>${dial || '<p class="text-sm text-gray-500">Set GREENPI_ELEVATION_M on the box to show the dial.</p>'}</div>
+                <div>
+                    <h3 class="text-lg font-bold">Air pressure</h3>
+                    ${band ? `<p class="text-4xl font-extrabold text-violet-700 leading-tight mt-1">${here ? baroBadge(here[1], 40) + ' ' : ''}${band.word}</p>` : ''}
+                    ${sl != null ? `<p class="text-gray-700 mt-1"><span class="font-semibold">${inHg(sl)} inHg</span> · ${Math.round(sl)} hPa <span class="text-gray-400 text-sm">(sea level, like weather apps)</span></p>` : ''}
+                    <p class="mt-3 text-lg">${tr ? `<span class="text-violet-700 font-bold">${tr.arrow} ${tr.how}</span> <span class="text-gray-500 text-sm">${b.trend_3h_hpa > 0 ? '+' : ''}${b.trend_3h_hpa} hPa in 3 h</span>` : '<span class="text-gray-500">Trend shows after 3 hours of readings.</span>'}</p>
+                    ${tr ? `<p class="text-gray-700">${tr.say}</p>` : ''}
+                    <p class="text-xs text-gray-400 mt-3">${escHtml(b.sensor)} reads ${b.station_hpa} hPa${dataElevation ? ` at ${Math.round(dataElevation * 3.281).toLocaleString()} ft` : ''}. The arrow is the better forecast; the dial is a rule of thumb, especially in the mountains. Grey hand = 3 hours ago.</p>
+                    ${spark}
+                </div></div>`;
+        }
+
+        // ---- Last 14 days: a tab per temperature sensor + Difference -------------
+        let dailyTab = null;   // sensor id, or 'diff'
+        function dayLabel(date, todayStr) {
+            return date === todayStr ? 'Today' :
+                new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+        }
+        function renderDaily(sensors, main) {
+            const temps = sensors.filter(s => s.daily.some(d => d.temperature_f));
+            const others = temps.filter(s => s !== main);
+            const tabs = temps.map(s => ({ id: s.id, label: s.name }));
+            if (main && others.length) tabs.push({ id: 'diff', label: 'Difference' });
+            if (!tabs.some(t => t.id === dailyTab)) dailyTab = main ? main.id : (tabs[0] && tabs[0].id);
+            const tabBox = document.getElementById('daily-tabs');
+            tabBox.classList.toggle('hidden', tabs.length < 2);
+            tabBox.innerHTML = tabs.map(t => `<button data-tab="${t.id}" class="px-3 py-1 rounded-full text-sm ${t.id === dailyTab ? 'bg-green-600 text-white' : ''}">${escHtml(t.label)}</button>`).join('');
+            tabBox.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+                dailyTab = btn.dataset.tab === 'diff' ? 'diff' : Number(btn.dataset.tab);
+                renderDaily(sensors, main);
+            }));
+            const todayStr = localISODate();
+            const out = document.getElementById('climate-daily');
+            const note = document.getElementById('climate-daily-note');
+
+            if (dailyTab === 'diff') {
+                const other = others[0];
+                const byDate = Object.fromEntries(other.daily.filter(d => d.temperature_f).map(d => [d.date, d.temperature_f]));
+                const rows = main.daily.filter(d => d.temperature_f && byDate[d.date])
+                    .map(d => ({ date: d.date, night: d.temperature_f.min - byDate[d.date].min, day: d.temperature_f.max - byDate[d.date].max }));
+                const big = Math.max(5, ...rows.flatMap(r => [Math.abs(r.night), Math.abs(r.day)]));
+                const cell = (v, what) => {
+                    const w = (Math.abs(v) / big * 100).toFixed(0), warm = v >= 0;
+                    return `<div class="flex items-center gap-2" title="${what}: ${escHtml(main.name)} ${warm ? 'warmer' : 'colder'} than ${escHtml(other.name)}">
+                        <div class="flex-1 h-2.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${w}%;background:${warm ? 'linear-gradient(90deg,#fdba74,#ea580c)' : '#9ca3af'}"></div></div>
+                        <span class="w-16 text-right whitespace-nowrap ${warm ? 'font-semibold' : 'text-gray-500'}">${warm ? '+' : '−'}${Math.abs(Math.round(v))}°${warm ? '' : ' ❄'}</span></div>`;
+                };
+                note.innerText = `How much warmer ${main.name} stayed than ${other.name}: at the coldest point of the night, and at the day's peak.`;
+                out.innerHTML = rows.length ? `<div class="grid gap-3 pb-1 text-xs text-gray-400" style="grid-template-columns: 3.6rem 1fr 1fr"><span></span><span>🌙 Night low</span><span>☀️ Day high</span></div>` +
+                    rows.map(r => `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 3.6rem 1fr 1fr">
+                        <span class="${r.date === todayStr ? 'font-semibold' : 'text-gray-600'}">${dayLabel(r.date, todayStr)}</span>
+                        ${cell(r.night, 'Night low')}${cell(r.day, 'Day high')}</div>`).join('')
+                    : '<p class="py-2 text-gray-500 text-sm">No days with readings from both sensors yet.</p>';
+                return;
+            }
+
+            const s = temps.find(x => x.id === dailyTab) || main;
+            const days = s ? s.daily.filter(d => d.temperature_f) : [];
+            note.innerText = "Each bar runs from the night's low to the day's high.";
+            // Shared scale across sensors, so Inside and Outside bars compare.
+            const all = temps.flatMap(x => x.daily.filter(d => d.temperature_f).map(d => d.temperature_f));
+            const lo = Math.min(...all.map(t => t.min)), hi = Math.max(...all.map(t => t.max));
+            out.innerHTML = days.map(d => {
+                const t = d.temperature_f, h = d.humidity_pct;
+                const frost = t.min < 32;
+                return `<div class="grid items-center gap-3 py-2 text-sm" style="grid-template-columns: 3.6rem 3.6rem minmax(3rem, 1fr) 3rem 3.2rem">
+                    <span class="${d.date === todayStr ? 'font-semibold' : 'text-gray-600'}">${dayLabel(d.date, todayStr)}</span>
+                    <span class="text-right whitespace-nowrap ${frost ? 'text-red-600 font-semibold' : 'text-gray-500'}" title="${frost ? 'Frost' : 'Low'}">${frost ? '❄️' : '↓'} ${Math.round(t.min)}°</span>
+                    ${rangeBar(t.min, t.max, lo, hi, 'linear-gradient(90deg, #fdba74, #ea580c)', null, '#f3f4f6')}
+                    <span class="font-semibold">↑ ${Math.round(t.max)}°</span>
+                    <span class="text-right" style="color:${RH}" title="Average humidity">💧${h ? h.avg.toFixed(0) : '–'}%</span>
+                </div>`;
+            }).join('') || '<p class="py-2 text-gray-500 text-sm">No data yet.</p>';
+        }
+
+        async function loadClimate() {
+            document.querySelectorAll('.range-btn').forEach(b => {
+                const on = Number(b.dataset.hours) === climateHours;
+                b.classList.toggle('bg-green-600', on);
+                b.classList.toggle('text-white', on);
+            });
+            let data, sun;
+            try {
+                [data, sun] = await Promise.all([
+                    fetch(`/api/climate/?hours=${climateHours}&days=14`).then(r => r.json()), loadSun()]);
+            } catch (e) {
+                document.getElementById('climate-updated').innerText = 'Could not reach the greenhouse box.';
+                return;
+            }
+            const sensors = data.sensors || [];
+            const main = sensors.find(s => s.keys.includes('temperature_f')) || sensors[0];
+
+            // Greeting + sun line
+            const now = new Date(), hr = now.getHours();
+            const part = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+            document.getElementById('hero-greeting').innerText =
+                `${part} · ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`;
+            document.getElementById('hero-sun').innerText = sun
+                ? `☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight${sun.moon ? ` · ${sun.moon.emoji} ${sun.moon.name}` : ''}`
+                : '';
+
+            // Hero: main sensor big, others (e.g. Outside) beside it
+            // With a single sensor the right half shows the sky instead (until
+            // an Outside sensor is added).
+            const skyPanel = sun ? `<div class="hidden md:block hero-card p-5">
+                    <h3 class="text-lg font-semibold mb-3">The sky today</h3>
+                    <dl class="grid grid-cols-2 gap-y-2 text-sm">
+                        <dt class="text-green-50/80">🌅 Sunrise</dt><dd class="font-semibold">${clock(sun.sunrise)}</dd>
+                        <dt class="text-green-50/80">🌇 Sunset</dt><dd class="font-semibold">${clock(sun.sunset)}</dd>
+                        <dt class="text-green-50/80">☀️ Daylight</dt><dd class="font-semibold">${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min
+                            <span class="font-normal text-green-50/75">(${sun.daylight_change_minutes > 0 ? '+' : ''}${sun.daylight_change_minutes} min vs yesterday)</span></dd>
+                        ${sun.moon ? `<dt class="text-green-50/80">${sun.moon.emoji} Moon</dt><dd class="font-semibold">${escHtml(sun.moon.name)}, ${sun.moon.illumination_pct}%</dd>` : ''}
+                    </dl></div>` : '';
+            document.getElementById('hero-sun').classList.toggle('md:hidden', sensors.length === 1 && !!sun);
+            document.getElementById('hero-main').innerHTML = sensors.length
+                ? sensors.map((s, i) => heroCard(s, i, main)).join('') + (sensors.length === 1 ? skyPanel : '')
+                : '<p class="text-green-50/90">No climate sensors yet. Add one on the Sensors page.</p>';
+            const newest = sensors.map(s => s.latest && s.latest.timestamp).filter(Boolean).sort().pop();
+            document.getElementById('climate-updated').innerText =
+                newest ? `Last reading ${fmtAgo(newest)}` : 'No readings yet.';
+            // "Inside is N° warmer than outside", in the footer under the divider.
+            const mt = main && main.latest && main.latest.values.temperature_f;
+            const comp = sensors.filter(s => s !== main && s.latest && s.latest.values.temperature_f != null)
+                .map(s => { const d = mt - s.latest.values.temperature_f;
+                    return `${escHtml(main.name)} is <b>${Math.abs(d).toFixed(0)}° ${d >= 0 ? 'warmer' : 'colder'}</b> than ${escHtml(s.name).toLowerCase()}.`; });
+            const compBox = document.getElementById('hero-compare');
+            compBox.innerHTML = mt != null ? comp.join(' ') : '';
+            compBox.classList.toggle('hidden', mt == null || !comp.length);
+
+            // Alerts (the only red on the page)
+            const alerts = [];
+            if (newest && Date.now() - new Date(newest) > STALE_MS)
+                alerts.push(`No new readings since ${fmtAgo(newest)}. The sensor box may need a look.`);
+            if (main && main.latest && main.latest.values.temperature_f != null) {
+                const st = tempStatus(main.latest.values.temperature_f);
+                if (st.alert) alerts.push(`${st.text}: ${escHtml(main.name)} is ${main.latest.values.temperature_f.toFixed(1)} °F right now.`);
+            }
+            dataElevation = data.elevation_m;
+            renderBarometer(data.barometer, sensors);
+
+            const alertBox = document.getElementById('climate-alert');
+            alertBox.innerHTML = alerts.map(a => `<div>⚠️ ${a}</div>`).join('');
+            alertBox.classList.toggle('hidden', !alerts.length);
+
+            // Chart: temperature (left, orange) + humidity (right, teal)
+            const maxGap = Math.max(3 * (data.bucket_seconds || 60), 15 * 60) * 1000;
+            const withGaps = pts => pts.flatMap((p, j) =>
+                j && p.x - pts[j - 1].x > maxGap ? [{ x: (p.x + pts[j - 1].x) / 2, y: null }, p] : [p]);
+            const datasets = [];
+            sensors.forEach((s, i) => {
+                if (s.keys.includes('temperature_f')) datasets.push({
+                    label: `${s.name} temperature`, yAxisID: 'temp',
+                    data: withGaps(s.series.filter(p => 'temperature_f' in p).map(p => ({ x: p.t, y: p.temperature_f }))),
+                    borderColor: shade(TEMP_SHADES, i), borderDash: sensorDash(i),
+                    backgroundColor: i === 0 ? 'rgba(234, 88, 12, 0.10)' : shade(TEMP_SHADES, i),
+                    fill: i === 0 ? 'origin' : false, borderWidth: 2.5, pointRadius: 0, tension: 0.25 });
+                if (s.keys.includes('humidity_pct')) datasets.push({
+                    label: `${s.name} humidity`, yAxisID: 'rh',
+                    data: withGaps(s.series.filter(p => 'humidity_pct' in p).map(p => ({ x: p.t, y: p.humidity_pct }))),
+                    borderColor: shade(RH_SHADES, i), backgroundColor: shade(RH_SHADES, i),
+                    borderDash: sensorDash(i), borderWidth: 2, pointRadius: 0, tension: 0.25 });
+            });
+            document.getElementById('climate-empty').classList.toggle('hidden', !datasets.every(d => d.data.length === 0));
+            const multiDay = climateHours > 48;
+            const tickFmt = ms => {
+                const d = new Date(ms);
+                return multiDay ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                                : d.toLocaleTimeString(undefined, { hour: 'numeric' });
+            };
+            if (climateChart) climateChart.destroy();
+            climateChart = new Chart(document.getElementById('climate-chart'), {
+                type: 'line',
+                data: { datasets },
+                plugins: [nightShade],
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                    plugins: {
+                        nightShade: { sun: climateHours <= 720 ? sun : null },
+                        legend: { labels: { boxWidth: 24, boxHeight: 3, usePointStyle: false } },
+                        tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) } },
+                    },
+                    scales: {
+                        x: { type: 'linear', min: Date.now() - climateHours * 3600e3, max: Date.now(),
+                             grid: { display: false }, ticks: { maxTicksLimit: 8, callback: tickFmt } },
+                        temp: { position: 'left', ticks: { color: TEMP, callback: v => `${v}°` }, grid: { color: 'rgba(0,0,0,.05)' },
+                                title: { display: true, text: '🌡️ Temperature °F', color: TEMP } },
+                        rh: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false },
+                              ticks: { color: RH, callback: v => `${v}%` }, title: { display: true, text: '💧 Humidity %', color: RH } },
+                    },
+                },
+            });
+
+            renderDaily(sensors, main);
+        }
+
+        document.querySelectorAll('.range-btn').forEach(b => b.addEventListener('click', () => {
+            climateHours = Number(b.dataset.hours);
+            loadClimate();
+        }));
+        setInterval(() => {
+            if (document.getElementById('home').classList.contains('active')) loadClimate();
+        }, 60000);
+
+        // ---------------------------------------------------------------
+        // Network configuration (admin only)
+        // ---------------------------------------------------------------
+        function csrfToken() {
+            const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+            return m ? decodeURIComponent(m[1]) : '';
         }
 
         async function loadNetworkConfig() {
             try {
                 const response = await fetch('/api/network/');
+                const loggedIn = response.status !== 403;
+                document.getElementById('config-login').classList.toggle('hidden', loggedIn);
+                document.getElementById('config-panels').classList.toggle('hidden', !loggedIn);
+                if (!loggedIn) return;
                 const data = await response.json();
-                
+
                 document.getElementById('config-ssid').value = data.ssid;
                 document.getElementById('config-dns').value = data.dns_entry;
                 document.getElementById('config-dhcp').value = data.ap_dhcp_range;
                 document.getElementById('config-eth').value = data.primary_eth_ip;
                 document.getElementById('config-wifi-client').value = data.wifi_client_ssid;
-                document.getElementById('config-wifi-client-password').value = data.wifi_client_password;
+                document.getElementById('config-wifi-client-password').placeholder =
+                    data.wifi_client_password_set ? '(saved – leave blank to keep)' : 'Remote Network Password';
                 document.getElementById('config-hostname').value = data.local_hostname;
                 document.getElementById('config-ap').checked = data.is_ap_mode;
             } catch (e) {
                 console.error("Failed to load network config", e);
+            }
+        }
+
+        // Network names come from the air: always escape before putting them in HTML.
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        const SURVEY_LEVELS = {
+            good: { label: 'Good',      bar: 'bg-green-500',  text: 'text-green-700' },
+            ok:   { label: 'Usable',    bar: 'bg-lime-500',   text: 'text-lime-700' },
+            weak: { label: 'Weak',      bar: 'bg-orange-400', text: 'text-orange-700' },
+            poor: { label: 'Too weak',  bar: 'bg-red-500',    text: 'text-red-700' },
+        };
+
+        async function runSurvey() {
+            const btn = document.getElementById('survey-btn');
+            const status = document.getElementById('survey-status');
+            const body = document.getElementById('survey-results');
+            btn.disabled = true;
+            status.innerText = 'Scanning… (about 10 seconds)';
+            try {
+                const r = await fetch('/api/network/survey/');
+                const d = await r.json();
+                if (!r.ok) { status.innerText = 'Scan failed: ' + (d.message || r.status); return; }
+                const nets = d.networks || [];
+                status.innerText = d.note ? d.note + (d.scanned_at ? ` (${new Date(d.scanned_at).toLocaleString()})` : '')
+                    : `${nets.length} network(s) heard by ${d.interface} at ${new Date(d.scanned_at).toLocaleTimeString()}.`;
+                body.innerHTML = nets.map((n, i) => {
+                    const lv = SURVEY_LEVELS[n.level] || SURVEY_LEVELS.poor;
+                    const use = (n.hidden || n.own_hotspot) ? '' :
+                        `<button type="button" data-survey-ssid="${i}" class="px-3 py-1 rounded border border-green-600 text-green-700 hover:bg-green-50">Use</button>`;
+                    return `<tr class="border-b last:border-0 align-top">
+                        <td class="py-2 pr-3"><span class="font-semibold">${escapeHtml(n.ssid)}</span>${n.connected ? ' <span class="text-xs text-green-700">(connected)</span>' : ''}${n.own_hotspot ? ' <span class="text-xs text-gray-500">(this box\'s hotspot)</span>' : ''}
+                            <div class="text-xs text-gray-400">${escapeHtml(n.bssid)}</div></td>
+                        <td class="py-2 pr-3"><div class="w-full bg-gray-200 rounded h-2 mt-1"><div class="${lv.bar} h-2 rounded" style="width:${Math.max(3, n.signal_pct)}%"></div></div>
+                            <div class="text-xs text-gray-600 mt-1">${n.dbm_approx} dBm · ${n.signal_pct}%</div></td>
+                        <td class="py-2 pr-3">${escapeHtml(n.channel)}</td>
+                        <td class="py-2 pr-3 text-xs">${escapeHtml(n.security)}</td>
+                        <td class="py-2 pr-3"><span class="font-semibold ${lv.text}">${lv.label}</span><div class="text-xs text-gray-500">${escapeHtml(n.advice)}</div></td>
+                        <td class="py-2">${use}</td></tr>`;
+                }).join('') || '<tr><td colspan="6" class="py-2 text-gray-500">No networks heard.</td></tr>';
+                body.querySelectorAll('[data-survey-ssid]').forEach(b => b.addEventListener('click', () => {
+                    document.getElementById('config-wifi-client').value = nets[Number(b.dataset.surveySsid)].ssid;
+                    const pw = document.getElementById('config-wifi-client-password');
+                    pw.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    pw.focus();
+                }));
+            } catch (e) {
+                status.innerText = 'Scan failed: could not reach the controller.';
+            } finally {
+                btn.disabled = false;
             }
         }
 
@@ -346,6 +1178,7 @@
             if (type === 'ap') {
                 data = {
                     ssid: document.getElementById('config-ssid').value,
+                    wifi_password: document.getElementById('config-ap-password').value,
                     dns_entry: document.getElementById('config-dns').value,
                     ap_dhcp_range: document.getElementById('config-dhcp').value,
                     primary_eth_ip: document.getElementById('config-eth').value,
@@ -363,23 +1196,30 @@
                 const response = await fetch('/api/network/', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken(),
                     },
                     body: JSON.stringify(data)
                 });
                 if (response.ok) {
-                    alert("Configuration saved successfully!");
+                    let ok = {};
+                    try { ok = await response.json(); } catch (e) {}
+                    alert(ok.message || "Configuration saved successfully!");
+                    document.getElementById('config-ap-password').value = '';
+                    document.getElementById('config-wifi-client-password').value = '';
                     loadNetworkConfig();
                 } else {
-                    alert("Failed to save configuration.");
+                    let msg = '';
+                    try { msg = (await response.json()).message || ''; } catch (e) {}
+                    alert("Failed to save configuration. " + msg);
                 }
             } catch (e) {
                 console.error("Error saving configuration", e);
             }
         }
 
-        loadSensors();
-        loadNetworkConfig();
+        // Initial data loading is done by the router in content.js (per tab).
     </script>
+    <script src="/static/js/content.js"></script>
 </body>
 </html>
