@@ -363,3 +363,33 @@ class SensorActionTests(TestCase):
             data = self.client.get('/api/sensors/').json()
         row = next(x for x in data['sensors'] if x['address'] == '0x76')
         self.assertEqual(row['reading_count'], 1)
+
+
+class BarometerTests(TestCase):
+    def test_sea_level_matches_nws_altimeter_setting(self):
+        from .views import sea_level_hpa
+        self.assertAlmostEqual(sea_level_hpa(1013.25, 0), 1013.0, delta=0.5)
+        # ~726 hPa at Ward (2,880 m) is a high-pressure (fair) day, ~1032 hPa.
+        self.assertAlmostEqual(sea_level_hpa(726.1, 2880), 1032, delta=1.5)
+        self.assertIsNone(sea_level_hpa(726.1, None))
+
+    def test_climate_reports_pressure_and_3h_trend(self):
+        now = timezone.now()
+        s = Sensor.objects.create(address='0x76', sensor_type='i2c', name='Outside', status='configured')
+        for minutes_ago, p in ((185, 727.0), (60, 725.0), (1, 723.5)):
+            r = SensorReading.objects.create(sensor=s, values={'temperature_f': 30.0, 'pressure_hpa': p})
+            SensorReading.objects.filter(id=r.id).update(timestamp=now - timedelta(minutes=minutes_ago))
+        with self.settings(GREENPI_ELEVATION_M=2880):
+            data = self.client.get('/api/climate/').json()
+        b = data['barometer']
+        self.assertEqual(b['sensor'], 'Outside')
+        self.assertEqual(b['station_hpa'], 723.5)
+        self.assertEqual(b['trend_3h_hpa'], -3.5)
+        self.assertGreater(b['sea_level_hpa'], 1000)
+        self.assertIn('pressure_hpa', data['sensors'][0]['keys'])
+
+    def test_no_trend_until_three_hours_of_readings(self):
+        s = Sensor.objects.create(address='0x76', sensor_type='i2c', name='Outside', status='configured')
+        SensorReading.objects.create(sensor=s, values={'temperature_f': 30.0, 'pressure_hpa': 723.5})
+        b = self.client.get('/api/climate/').json()['barometer']
+        self.assertIsNone(b['trend_3h_hpa'])

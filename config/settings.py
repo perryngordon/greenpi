@@ -42,6 +42,9 @@ def _float_env(name):
 # works offline). Unset = the almanac simply omits sun times.
 GREENPI_LATITUDE = _float_env('GREENPI_LATITUDE')
 GREENPI_LONGITUDE = _float_env('GREENPI_LONGITUDE')
+# Metres above sea level; lets the climate page turn absolute air pressure into
+# the sea-level figure a barometer dial (stormy .. fair) is marked in.
+GREENPI_ELEVATION_M = _float_env('GREENPI_ELEVATION_M')
 
 ALLOWED_HOSTS = ['*']
 

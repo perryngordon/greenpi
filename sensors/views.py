@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from django.conf import settings
 from django.http import JsonResponse
 from django.utils import timezone
 import json
@@ -209,8 +210,44 @@ def get_sensor_history(request, sensor_id):
 
 
 # Values the climate dashboard charts and summarises, in display order.
-CLIMATE_KEYS = ("temperature_f", "humidity_pct")
+CLIMATE_KEYS = ("temperature_f", "humidity_pct", "pressure_hpa")
 MAX_CHART_POINTS = 400
+
+
+def sea_level_hpa(station_hpa, elevation_m):
+    """
+    Station pressure -> the sea-level figure weather reports (and barometer
+    dials) use. NWS altimeter-setting formula: standard atmosphere, so it
+    doesn't swing with the air temperature the way a temperature-based
+    reduction does at 2,900 m.
+    """
+    if station_hpa is None or elevation_m is None:
+        return None
+    p = station_hpa - 0.3
+    k = 0.190284
+    return round(p * (1 + (1013.25 ** k * 0.0065 / 288) * (elevation_m / p ** k)) ** (1 / k), 1)
+
+
+def barometer(sensor, latest, now, elevation_m):
+    """Latest pressure from `sensor`, its sea-level equivalent and the 3-hour change."""
+    p = latest.values.get("pressure_hpa") if latest else None
+    if not isinstance(p, (int, float)):
+        return None
+    then = now - timedelta(hours=3)
+    old = None
+    for r in (sensor.readings.filter(timestamp__lte=then, timestamp__gte=then - timedelta(minutes=30))
+              .order_by("-timestamp")[:20]):
+        if isinstance(r.values.get("pressure_hpa"), (int, float)):
+            old = r.values["pressure_hpa"]
+            break
+    return {
+        "sensor": sensor.name or sensor.address,
+        "timestamp": latest.timestamp.isoformat(),
+        "station_hpa": round(p, 1),
+        "sea_level_hpa": sea_level_hpa(p, elevation_m),
+        # Pressure tendency (WMO: change over 3 h) - the part that forecasts.
+        "trend_3h_hpa": round(p - old, 1) if old is not None else None,
+    }
 
 
 def climate(request):
@@ -237,6 +274,7 @@ def climate(request):
     bucket_s = max(60, int(hours * 3600 / MAX_CHART_POINTS))
 
     out = []
+    baro = None
     for sensor in Sensor.objects.filter(status="configured").order_by("id"):
         # e.g. the AS7331 reports its die temperature, which isn't air climate.
         if (sensor.metadata or {}).get("climate") is False:
@@ -284,6 +322,8 @@ def climate(request):
             for d, ks in sorted(per_day.items(), reverse=True)
         ]
 
+        if baro is None:
+            baro = barometer(sensor, latest, now, settings.GREENPI_ELEVATION_M)
         out.append({
             "id": sensor.id,
             "name": sensor.name or sensor.address,
@@ -300,5 +340,7 @@ def climate(request):
         "timezone": timezone.get_current_timezone_name(),
         "hours": hours,
         "bucket_seconds": bucket_s,
+        "elevation_m": settings.GREENPI_ELEVATION_M,
+        "barometer": baro,
         "sensors": out,
     })

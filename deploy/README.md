@@ -20,6 +20,7 @@ GREENPI_AP_INTERFACE=wlap0
 GREENPI_STA_INTERFACE=wlsta0
 GREENPI_LATITUDE=...         # optional: greenhouse location for almanac sunrise/sunset
 GREENPI_LONGITUDE=...        # (decimal degrees, west is negative)
+GREENPI_ELEVATION_M=2880       # metres above sea level: barometer dial on the climate page (Ward ~2880)
 ```
 
 ## What runs
