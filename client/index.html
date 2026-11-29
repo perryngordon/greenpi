@@ -984,7 +984,7 @@
             document.getElementById('hero-greeting').innerText =
                 `${part} · ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`;
             document.getElementById('hero-sun').innerText = sun
-                ? `☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight${sun.moon ? ` · ${sun.moon.emoji}` : ''}`
+                ? `☀️ ${clock(sun.sunrise)} – ${clock(sun.sunset)} · ${Math.floor(sun.daylight_minutes / 60)} h ${sun.daylight_minutes % 60} min of daylight${sun.moon ? ` · ${sun.moon.emoji} ${sun.moon.name}` : ''}`
                 : '';
 
             // Hero: main sensor big, others (e.g. Outside) beside it
