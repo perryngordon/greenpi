@@ -405,3 +405,49 @@ class SeedDefaultsTests(TestCase):
         call_command('seed_defaults', verbosity=0)   # e.g. an installer run after UV was removed
         self.assertFalse(Sensor.objects.filter(address='0x74').exists())
         self.assertEqual(Sensor.objects.get(address='0x70').name, 'Inside')
+
+
+class ModbusProbeTests(TestCase):
+    """The probe's sweep + decode, against fake controllers (no serial port needed)."""
+
+    @staticmethod
+    def fake(answers, baud_ok, slave_ok):
+        def read(baud, slave, fc, addr, count):
+            if baud != baud_ok or slave != slave_ok or (fc, addr) not in answers:
+                raise IOError("No communication with the instrument (no answer)")
+            return answers[(fc, addr)][:count]
+        return read
+
+    def run_probe(self, read):
+        from .modbus_probe import probe
+        return probe(read, rounds=2, log=lambda *a: None, sleep=lambda s: None)
+
+    def test_finds_and_decodes_an_epever(self):
+        answers = {(4, 0x3100): [1850, 120, 22200, 0, 1312, 160, 20992, 0],
+                   (4, 0x311A): [87], (4, 0x3200): [0, 0b1000, 0]}
+        r = self.run_probe(self.fake(answers, 115200, 1))
+        self.assertEqual(r['found'], {'baud': 115200, 'slave': 1, 'first_answer': 'epever_realtime'})
+        self.assertEqual(len(r['rounds']), 2)
+        d = r['decoded']
+        self.assertEqual(d['brand_guess'], 'EPEver / Tracer')
+        self.assertEqual((d['solar_v'], d['battery_v'], d['charge_w']), (18.5, 13.12, 209.92))
+        self.assertEqual((d['battery_soc_pct'], d['charging']), (87, 'boost'))
+
+    def test_finds_a_renogy_at_id_255_with_its_model(self):
+        model = [0x5252, 0x4E47, 0x2D43, 0x5452, 0x4C2D, 0x3230, 0x2020, 0x2020]  # "RRNG-CTRL-20"
+        answers = {(3, 0x0100): [76, 128, 350, (25 << 8) | 0xFE, 0, 0, 0, 191, 240, 45],
+                   (3, 0x000C): model, (3, 0x0120): [2, 0, 0]}
+        r = self.run_probe(self.fake(answers, 9600, 255))
+        self.assertEqual((r['found']['baud'], r['found']['slave']), (9600, 255))
+        d = r['decoded']
+        self.assertEqual(d['brand_guess'], 'Renogy / SRNE family')
+        self.assertEqual((d['battery_v'], d['solar_v'], d['solar_w']), (12.8, 19.1, 45))
+        self.assertEqual((d['controller_temp_c'], d['battery_temp_c']), (25, -2))
+        self.assertEqual((d['model'], d['charging']), ('RRNG-CTRL-20', 'MPPT'))
+
+    def test_silence_is_reported_not_raised(self):
+        from .modbus_probe import BAUDS, SIGNATURES, SLAVES
+        r = self.run_probe(self.fake({}, 0, 0))
+        self.assertIsNone(r['found'])
+        self.assertEqual(r['attempts'], len(BAUDS) * len(SLAVES) * len(SIGNATURES))
+        self.assertEqual(r['rounds'], [])

@@ -1,9 +1,11 @@
+astral==3.2
 Django==5.2.15
 djangorestframework==3.17.1
-smbus2==0.6.1
 gunicorn==23.0.0
-whitenoise==6.8.2
 Markdown==3.7
+minimalmodbus==2.1.1
 nh3==0.2.20
-astral==3.2
 Pillow==11.0.0
+pyserial==3.5
+smbus2==0.6.1
+whitenoise==6.8.2
