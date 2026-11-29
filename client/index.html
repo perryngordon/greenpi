@@ -33,13 +33,13 @@
         .avatar-pick.selected { border-color: #16a34a; }
             /* Hero: soft lift for the big numbers, and faint dividers that fade at the ends. */
         .hero-num { text-shadow: 0 2px 10px rgba(0, 0, 0, .28), 0 1px 2px rgba(0, 0, 0, .22); }
-        .hero-rule { height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); }
+        .hero-rule { height: 2px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent); }
         .hero-split { position: relative; }
-        .hero-split::before { content: ''; position: absolute; left: 0; right: 0; top: -1rem; height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); }
+        .hero-split::before { content: ''; position: absolute; left: 0; right: 0; top: -1rem; height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent); }
         @media (min-width: 768px) {
-            .hero-split::before { top: 0; bottom: 0; left: -1rem; right: auto; width: 1px; height: auto;
-                background: linear-gradient(180deg, transparent, rgba(255,255,255,.55), transparent); }
+            .hero-split::before { top: 0; bottom: 0; left: -1rem; right: auto; width: 2px; height: auto;
+                background: linear-gradient(180deg, transparent, rgba(255,255,255,.8), transparent); }
         }
     </style>
 </head>
@@ -75,7 +75,8 @@
                 <div class="hero-rule mt-4"></div>
                 <div id="hero-main" class="mt-6 grid gap-8 md:grid-cols-2"></div>
                 <div class="hero-rule mt-6"></div>
-                <p id="climate-updated" class="mt-4 text-xs text-green-50/75">Loading…</p>
+                <p id="hero-compare" class="hidden mt-4 text-green-50/95"></p>
+                <p id="climate-updated" class="mt-2 text-xs text-green-50/75">Loading…</p>
             </div>
 
             <!-- Barometer: violet = air pressure (orange = temperature, teal = humidity). -->
@@ -761,10 +762,6 @@
                     <span style="color:#5eead4">💧</span><span class="hero-num text-2xl font-semibold">${hum.toFixed(0)}%</span>
                     <span class="text-sm text-green-50/80">humidity${h ? ` · today ${h.min.toFixed(0)}–${h.max.toFixed(0)}%` : ''}${note ? ` · ${note}` : ''}</span></div>`;
             }
-            if (!big && main && temp != null && main.latest && main.latest.values.temperature_f != null) {
-                const diff = main.latest.values.temperature_f - temp;
-                out += `<p class="mt-4 text-sm text-green-50/90">${escHtml(main.name)} is <b>${Math.abs(diff).toFixed(0)}° ${diff >= 0 ? 'warmer' : 'colder'}</b> than ${escHtml(s.name).toLowerCase()}.</p>`;
-            }
             return out + '</div>';
         }
 
@@ -985,6 +982,14 @@
             const newest = sensors.map(s => s.latest && s.latest.timestamp).filter(Boolean).sort().pop();
             document.getElementById('climate-updated').innerText =
                 newest ? `Last reading ${fmtAgo(newest)}` : 'No readings yet.';
+            // "Inside is N° warmer than outside", in the footer under the divider.
+            const mt = main && main.latest && main.latest.values.temperature_f;
+            const comp = sensors.filter(s => s !== main && s.latest && s.latest.values.temperature_f != null)
+                .map(s => { const d = mt - s.latest.values.temperature_f;
+                    return `${escHtml(main.name)} is <b>${Math.abs(d).toFixed(0)}° ${d >= 0 ? 'warmer' : 'colder'}</b> than ${escHtml(s.name).toLowerCase()}.`; });
+            const compBox = document.getElementById('hero-compare');
+            compBox.innerHTML = mt != null ? comp.join(' ') : '';
+            compBox.classList.toggle('hidden', mt == null || !comp.length);
 
             // Alerts (the only red on the page)
             const alerts = [];
