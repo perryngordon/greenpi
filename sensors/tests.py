@@ -317,3 +317,49 @@ class ConfigureSensorTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user('gardener', password='x'))
         self.assertEqual(self.post({'id': 'discovered_0x37', 'name': 'Soil'}).status_code, 403)
         self.assertFalse(Sensor.objects.filter(address='0x37').exists())
+
+
+class SensorActionTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('boss', password='x', is_staff=True))
+        self.s = Sensor.objects.create(address='0x76', sensor_type='i2c', name='Outside', status='configured')
+        SensorReading.objects.create(sensor=self.s, values={'temperature_f': 20.0})
+
+    def act(self, body, sid=None):
+        import json
+        return self.client.post(f'/api/sensors/{sid or self.s.id}/action/', json.dumps(body),
+                                content_type='application/json')
+
+    def test_pause_and_resume_keep_history(self):
+        self.assertEqual(self.act({'action': 'pause'}).status_code, 200)
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.status, 'accepted')
+        self.act({'action': 'resume'})
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.status, 'configured')
+        self.assertEqual(self.s.readings.count(), 1)
+
+    def test_remove_needs_confirm_and_deletes_history(self):
+        self.assertEqual(self.act({'action': 'remove'}).status_code, 400)
+        self.assertTrue(Sensor.objects.filter(id=self.s.id).exists())
+        self.assertEqual(self.act({'action': 'remove', 'confirm': True}).status_code, 200)
+        self.assertFalse(Sensor.objects.filter(id=self.s.id).exists())
+        self.assertEqual(SensorReading.objects.count(), 0)
+
+    def test_bad_input(self):
+        self.assertEqual(self.act({'action': 'explode'}).status_code, 400)
+        self.assertEqual(self.act({'action': 'pause'}, sid='999').status_code, 404)
+        self.assertEqual(self.act({'action': 'pause'}, sid='discovered_0x37').status_code, 404)
+
+    def test_gardener_cannot(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('g', password='x'))
+        self.assertEqual(self.act({'action': 'remove', 'confirm': True}).status_code, 403)
+        self.assertTrue(Sensor.objects.filter(id=self.s.id).exists())
+
+    def test_list_reports_reading_count(self):
+        with self.settings(GREENPI_STAGING=True):
+            data = self.client.get('/api/sensors/').json()
+        row = next(x for x in data['sensors'] if x['address'] == '0x76')
+        self.assertEqual(row['reading_count'], 1)

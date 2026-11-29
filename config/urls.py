@@ -20,7 +20,7 @@ from django.urls import path, re_path
 from django.views.static import serve
 from config.views import home, preview
 from accounts.views import me, change_password, login_view, logout_view, people, person_detail
-from sensors.views import get_sensor_list, configure_sensor, mock_sensor_readings, get_sensor_history, climate
+from sensors.views import get_sensor_list, configure_sensor, sensor_action, mock_sensor_readings, get_sensor_history, climate
 from network.views import network_config, wifi_survey
 from wiki.views import wiki_list, wiki_page, wiki_history
 from blog.views import blog_list, blog_post, photo_upload
@@ -51,6 +51,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/sensors/', get_sensor_list),
     path('api/sensors/configure/', configure_sensor),
+    path('api/sensors/<str:sensor_id>/action/', sensor_action),
     path('api/sensors/<str:sensor_id>/readings/', mock_sensor_readings),
     path('api/sensors/<str:sensor_id>/history/', get_sensor_history),
     path('api/network/', network_config),

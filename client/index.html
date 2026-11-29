@@ -468,8 +468,37 @@
                             <span id="sf-msg" class="text-sm"></span>
                         </div>
                     </form>
+                    ${fresh ? '' : `<div class="mx-4 mb-4 pt-3 border-t border-green-200 flex flex-wrap items-center gap-3 text-sm">
+                        <button id="sf-pause" type="button" class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50">
+                            ${sensor.status === 'accepted' ? '▶️ Resume logging' : '⏸ Pause logging'}</button>
+                        <span class="text-gray-500">${sensor.status === 'accepted' ? 'Paused: not reading this sensor; history kept.' : 'Pause stops readings but keeps the name and history.'}</span>
+                        <button id="sf-remove" type="button" class="ml-auto px-3 py-1.5 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-50">🗑 Remove…</button>
+                    </div>`}
                 </details>`;
             if (flash) { const m = document.getElementById('sf-msg'); m.className = 'text-sm text-green-700'; m.textContent = flash; }
+            const sensorAction = async (body) => {
+                const r = await fetch(`/api/sensors/${sensor.id}/action/`, { method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() }, body: JSON.stringify(body) });
+                let out = {}; try { out = await r.json(); } catch (e) {}
+                if (!r.ok) { const m = document.getElementById('sf-msg'); m.className = 'text-sm text-red-700'; m.textContent = out.message || out.error || 'Not done.'; }
+                return r.ok;
+            };
+            const pauseBtn = document.getElementById('sf-pause');
+            if (pauseBtn) pauseBtn.addEventListener('click', async () => {
+                const resume = sensor.status === 'accepted';
+                if (await sensorAction({ action: resume ? 'resume' : 'pause' })) {
+                    selectedSensor = { ...sensor, status: resume ? 'configured' : 'accepted' };
+                    renderSensorEdit(selectedSensor, resume ? 'Logging again ✓' : 'Paused ✓ (history kept)');
+                    loadSensors();
+                }
+            });
+            const removeBtn = document.getElementById('sf-remove');
+            if (removeBtn) removeBtn.addEventListener('click', async () => {
+                const n = (sensor.reading_count || 0).toLocaleString();
+                if (!confirm(`Remove "${sensor.name}" and delete its ${n} stored readings?\n\nThis can't be undone (the nightly backup on the USB stick still has them). ` +
+                             `If the board is still plugged in it will show up again as a new sensor.\n\nTip: "Pause logging" keeps the history instead.`)) return;
+                if (await sensorAction({ action: 'remove', confirm: true })) { backToList(); loadSensors(); }
+            });
             document.getElementById('sensor-form').addEventListener('submit', async ev => {
                 ev.preventDefault();
                 const msg = document.getElementById('sf-msg');

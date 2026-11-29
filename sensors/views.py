@@ -51,6 +51,7 @@ def get_sensor_list(request):
             "metadata": s.metadata,
             "sample_interval_seconds": s.sample_interval_seconds,
             "last_sampled_at": s.last_sampled_at.isoformat() if s.last_sampled_at else None,
+            "reading_count": s.readings.count(),
         })
 
     i2c_addresses = SensorDiscoveryService.scan_i2c(bus_number=1)
@@ -126,6 +127,44 @@ def configure_sensor(request):
             sensor.metadata["climate"] = False
     sensor.save()
     return JsonResponse({"status": "success", "message": message, "id": str(sensor.id)})
+
+def sensor_action(request, sensor_id):
+    """
+    Admin only. POST {"action": "pause" | "resume" | "remove", "confirm": true}.
+    pause/resume keep name + history (sampler only reads "configured" sensors);
+    remove deletes the sensor AND all its readings (needs confirm). A removed
+    board that is still plugged in shows up again as a new sensor.
+    """
+    from config.api import bad_request, staff_only
+    denied = staff_only(request)
+    if denied:
+        return denied
+    if request.method != "POST":
+        return JsonResponse({"error": "POST only"}, status=405)
+    sensor = Sensor.objects.filter(id=sensor_id).first() if str(sensor_id).isdigit() else None
+    if sensor is None:
+        return JsonResponse({"error": "No such sensor."}, status=404)
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return bad_request("Invalid JSON.")
+    action = data.get("action")
+    if action == "pause":
+        sensor.status = "accepted"
+        sensor.save(update_fields=["status"])
+        return JsonResponse({"status": "success", "message": "Paused"})
+    if action == "resume":
+        sensor.status = "configured"
+        sensor.save(update_fields=["status"])
+        return JsonResponse({"status": "success", "message": "Logging again"})
+    if action == "remove":
+        if data.get("confirm") is not True:
+            return bad_request("Removing deletes the sensor's history; send confirm: true.")
+        n = sensor.readings.count()
+        sensor.delete()
+        return JsonResponse({"status": "success", "message": f"Removed, with {n} readings"})
+    return bad_request("action must be pause, resume or remove.")
+
 
 def get_sensor_readings(request, sensor_id):
     if sensor_id.startswith("discovered_"):
