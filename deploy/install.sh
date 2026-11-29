@@ -62,7 +62,7 @@ sudo systemctl restart greenpi-ap-ip.service
 # Hotspot watchdog: restarts hostapd if the radio stops delivering (see the script).
 sudo install -m 755 deploy/network/greenpi-ap-watchdog.py /usr/local/sbin/greenpi-ap-watchdog
 # Solar charge controller finder (RS485/Modbus): ssh admin@10.42.0.1 greenpi-modbus-probe
-sudo install -m 755 deploy/greenpi-modbus-probe.sh /usr/local/sbin/greenpi-modbus-probe
+sudo install -m 755 deploy/greenpi-modbus-probe.sh /usr/local/bin/greenpi-modbus-probe
 sudo systemctl enable -q --now greenpi-ap-watchdog.timer
 
 echo "== database, static files, admin user, sensors"
