@@ -542,7 +542,7 @@
             box.innerHTML = `<button id="nav-login" type="button" class="text-sm font-semibold rounded-full bg-white/15 hover:bg-white/25 px-4 py-1.5">Log in</button>`;
             $('nav-login').addEventListener('click', () => openLogin());
         }
-        $('nav-people').classList.toggle('hidden', !me.is_staff);
+        $('foot-admin').classList.toggle('hidden', !me.is_staff);   // Config + People links in the footer
     }
 
     async function refreshMe() {

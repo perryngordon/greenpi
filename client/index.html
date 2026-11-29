@@ -55,9 +55,6 @@
             <a href="#/almanac" class="nav-link px-3 py-1">Almanac</a>
             <a href="#/blog" class="nav-link px-3 py-1">Blog</a>
             <a href="#/wiki" class="nav-link px-3 py-1">Wiki</a>
-            <a href="#/sensors" class="nav-link px-3 py-1">Sensors</a>
-            <a href="#/config" class="nav-link px-3 py-1">Config</a>
-            <a href="#/people" id="nav-people" class="nav-link px-3 py-1 hidden">People</a>
         </div>
     </nav>
     <div id="staging-banner" class="hidden bg-amber-300 text-amber-950 text-sm px-4 py-2"></div>
@@ -295,6 +292,21 @@
             </div>
         </section>
     </main>
+
+    <!-- Less-used pages live down here so the top menu fits on a phone. -->
+    <footer class="container mx-auto px-6 pb-10">
+        <div class="border-t border-green-200 pt-5 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-gray-600">
+            <span class="font-semibold text-green-800">🌿 Ward GreenHouse</span>
+            <a href="#/sensors" class="hover:text-green-700 hover:underline underline-offset-4">📡 Sensors</a>
+            <span id="foot-admin" class="hidden">
+                <span class="inline-flex flex-wrap items-center gap-x-6 gap-y-3">
+                    <span class="text-gray-400">Admin:</span>
+                    <a href="#/config" class="hover:text-green-700 hover:underline underline-offset-4">⚙️ Config</a>
+                    <a href="#/people" class="hover:text-green-700 hover:underline underline-offset-4">👥 People</a>
+                </span>
+            </span>
+        </div>
+    </footer>
 
     <!-- Shared editor overlay for blog posts, wiki pages and almanac events -->
     <div id="login-dlg" class="hidden fixed inset-0 z-[70] bg-black/40 overflow-y-auto">
